@@ -173,14 +173,9 @@ Your settings are saved in `%APPDATA%\AFTERGLOW`.
 
 ```mermaid
 flowchart LR
-    A["PC sound<br>WASAPI loopback"] --> T
-    B["DAW<br>loopback, ASIO or VST3"] --> T
-    C["Mic / line in"] --> T
-    D["Music files"] --> T
-    T["Signal tap"] --> E["Analysis<br>spectrum, beats, tempo"]
-    E --> R["Visuals<br>GLSL shaders"]
-    R --> P["Bloom, tone mapping,<br>film grain, CRT"]
-    P --> S["Your screen"]
+    A["Sound<br>PC, DAW, mic or files"] --> B["Analysis<br>spectrum, beats, tempo"]
+    B --> C["Visuals<br>GLSL shaders"]
+    C --> D["Finishing<br>bloom, tone, grain, CRT"]
 ```
 
 - **Listening:** a 4,096-point FFT is split into 64 bands, spaced the way we hear pitch. Automatic gain keeps
@@ -195,7 +190,7 @@ flowchart LR
 
 ## Built with
 
-| | |
+| Part | Technology |
 | --- | --- |
 | **Language** | C++20 |
 | **App, audio and plug-in** | [JUCE 8](https://juce.com) |
