@@ -16,7 +16,12 @@ juce::String glString (GLenum name)
 Renderer::Renderer (Analyser& analyserToUse) : analyser (analyserToUse)
 {
     for (size_t i = 0; i < visuals.size(); ++i)
+    {
         chosenPalettes[i] = visuals[i].mode->defaultPalette;
+
+        for (auto& tuning : tunings[i])
+            tuning = 1.0f;
+    }
 }
 
 Renderer::~Renderer()
@@ -64,7 +69,7 @@ void Renderer::newOpenGLContextCreated()
 
     glBindTexture (GL_TEXTURE_2D, 0);
 
-    startTime = lastFrameTime = fpsWindowStart = nowSeconds();
+    lastFrameTime = fpsWindowStart = nowSeconds();
     framesInWindow = 0;
 
     const juce::ScopedLock lock (infoLock);
@@ -98,8 +103,8 @@ void Renderer::renderOpenGL()
 
     const auto& audio = analyser.getLatest();
     bpm.store (audio.bpm, std::memory_order_relaxed);
-    uploadAudio (audio);
-    updateMotion (audio, deltaTime);
+    beatCount.store (audio.beatCount, std::memory_order_relaxed);
+    updateBeatPhase (audio, deltaTime);
     updateWaveformView (audio, deltaTime);
 
     // A new choice waits for the current crossfade to finish.
@@ -108,16 +113,26 @@ void Renderer::renderOpenGL()
         previousVisual = std::exchange (currentVisual, wanted);
         std::swap (previousPicture, currentPicture);
         fade = 0.0f;
+        currentFadeSeconds = fadeSeconds;
     }
 
     const auto makeContext = [&] (int visual, const RenderTarget& target) -> RenderContext
     {
-        return { shaders, audio, target, palettes[(size_t) getPalette (visual)], now - startTime, deltaTime,
-                 flow, beatPhase, 0.8f / waveformPeak, waveformStart };
+        const auto& motion = motions[(size_t) visual];
+        return { shaders, tunedAudio, target, palettes[(size_t) getPalette (visual)], motion.time, deltaTime * getTuning (visual, Tuning::speed),
+                 motion.flow, beatPhase, 0.8f * getTuning (visual, Tuning::sensitivity) / waveformPeak, waveformStart };
     };
 
     const auto renderVisual = [&] (int visual, RenderTarget& target)
     {
+        tuneAudio (audio, getTuning (visual, Tuning::sensitivity));
+        uploadAudio (tunedAudio);
+
+        const auto visualDelta = deltaTime * getTuning (visual, Tuning::speed);
+        auto& motion = motions[(size_t) visual];
+        motion.time += visualDelta;
+        motion.flow += visualDelta * (0.25f + 1.1f * tunedAudio.bass + 0.5f * tunedAudio.mid);
+
         target.resize (width, height);
         target.bind();
         glClear (GL_COLOR_BUFFER_BIT);
@@ -125,13 +140,19 @@ void Renderer::renderOpenGL()
     };
 
     glBindVertexArray (emptyVao);
+
+    // The current visual goes last, so that the steps after it use its audio.
+    if (fade < 1.0f)
+        renderVisual (previousVisual, previousPicture);
+
     renderVisual (currentVisual, currentPicture);
+    auto bloom = getTuning (currentVisual, Tuning::bloom);
     const auto* picture = &currentPicture;
 
     if (fade < 1.0f)
     {
-        renderVisual (previousVisual, previousPicture);
-        fade = juce::jmin (1.0f, fade + deltaTime / fadeSeconds);
+        fade = juce::jmin (1.0f, fade + deltaTime / currentFadeSeconds);
+        bloom = juce::jmap (fade, getTuning (previousVisual, Tuning::bloom), bloom);
 
         mixedPicture.resize (width, height);
         mixedPicture.bind();
@@ -148,7 +169,7 @@ void Renderer::renderOpenGL()
         picture = &mixedPicture;
     }
 
-    postEffects.draw (makeContext (currentVisual, *picture), *picture, (juce::uint32) windowFramebuffer, crt);
+    postEffects.draw (makeContext (currentVisual, *picture), *picture, (juce::uint32) windowFramebuffer, bloom, crt);
 
     // Leave things as JUCE expects, ready for it to draw the controls.
     glBindVertexArray (0);
@@ -161,10 +182,30 @@ void Renderer::renderOpenGL()
     }
 }
 
-void Renderer::updateMotion (const AnalysisFrame& audio, float deltaTime)
+void Renderer::tuneAudio (const AnalysisFrame& audio, float sensitivity)
 {
-    flow += deltaTime * (0.25f + 1.1f * audio.bass + 0.5f * audio.mid);
+    tunedAudio = audio;
 
+    // Levels are already between 0 and 1. Turning down shrinks them all. Turning up lifts
+    // the quiet ones most, so that nothing is cut off at the top.
+    const auto tune = [sensitivity] (float& level)
+    {
+        level = sensitivity <= 1.0f ? level * sensitivity
+                                    : std::pow (juce::jlimit (0.0f, 1.0f, level), 1.0f / sensitivity);
+    };
+
+    for (auto& band : tunedAudio.bands)
+        tune (band);
+
+    for (auto* level : { &tunedAudio.bass, &tunedAudio.mid, &tunedAudio.treble })
+        tune (*level);
+
+    // A beat fades from 1 to 0, so lifting it would only make it last longer.
+    tunedAudio.beat *= juce::jmin (1.0f, sensitivity);
+}
+
+void Renderer::updateBeatPhase (const AnalysisFrame& audio, float deltaTime)
+{
     // Glide to each new beat. It wraps occasionally, because a float loses precision as it grows.
     beatPhase += ((float) (audio.beatCount % 4096) - beatPhase) * (1.0f - std::exp (-deltaTime / 0.12f));
 }
@@ -176,6 +217,7 @@ void Renderer::updateWaveformView (const AnalysisFrame& audio, float deltaTime)
     for (const auto sample : audio.waveform)
         peak = juce::jmax (peak, std::abs (sample));
 
+    silent.store (peak < 0.001f, std::memory_order_relaxed); // -60 dB
     waveformPeak = juce::jmax (peak, waveformPeak * std::exp (-deltaTime / 3.0f), 0.01f);
 
     // Start where the smoothed wave last rose through zero, like an oscilloscope's trigger.

@@ -1,11 +1,14 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(AFTERGLOW VERSION 0.1.0 LANGUAGES C CXX)
+project(AFTERGLOW VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
+
+# Build the Visual C++ runtime in, so that the app runs on PCs that don't have it installed.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 include(FetchContent)
 FetchContent_Declare(JUCE
@@ -49,8 +52,11 @@ set(AFTERGLOW_AUDIO_SOURCES
 target_sources(Afterglow PRIVATE
     ${AFTERGLOW_AUDIO_SOURCES}
     Source/Main.cpp
+    Source/AutoChanger.h
     Source/MainComponent.h
     Source/MainComponent.cpp
+    Source/VisualController.h
+    Source/VisualController.cpp
     Source/Render/Palette.h
     Source/Render/PostEffects.h
     Source/Render/PostEffects.cpp
@@ -59,6 +65,7 @@ target_sources(Afterglow PRIVATE
     Source/Render/Renderer.cpp
     Source/Render/ShaderLibrary.h
     Source/Render/ShaderLibrary.cpp
+    Source/Render/Tuning.h
     Source/Render/VisualMode.h
     Source/Render/VisualMode.cpp
     Source/Render/Visuals/FeedbackVisual.h
@@ -66,11 +73,14 @@ target_sources(Afterglow PRIVATE
     Source/Render/Visuals/ShaderVisual.h
     Source/Render/Visuals/RetroBars.h
     Source/Render/Visuals/RetroBars.cpp
+    Source/Render/Visuals/SpectrumLandscape.h
     Source/UI/Fullscreen.h
     Source/UI/Fullscreen.cpp
     Source/UI/LevelMeter.h
     Source/UI/SourcePanel.h
     Source/UI/SourcePanel.cpp
+    Source/UI/TuningPanel.h
+    Source/UI/TuningPanel.cpp
     Source/UI/VisualBar.h
     Source/UI/VisualBar.cpp)
 

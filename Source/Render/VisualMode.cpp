@@ -4,6 +4,7 @@
 #include "Visuals/ParticleStorm.h"
 #include "Visuals/RetroBars.h"
 #include "Visuals/ShaderVisual.h"
+#include "Visuals/SpectrumLandscape.h"
 
 using namespace juce::gl;
 
@@ -111,6 +112,10 @@ std::vector<NamedVisual> createVisualModes()
         .displayShader = "FireDisplay.frag",
         .fixedHeight = 180,
         .stepsPerSecond = 60.0f }));
+
+    add ("Spectrum Landscape", std::make_unique<SpectrumLandscape> (ocean));
+    add ("Sunset Drive", std::make_unique<ShaderVisual> (vaporwave, "SunsetDrive.frag"));
+    add ("Liquid Chrome", std::make_unique<ShaderVisual> (chrome, "LiquidChrome.frag"));
 
     return visuals;
 }

@@ -6,6 +6,7 @@
 #include "Audio/PlaybackEngine.h"
 #include "Audio/Playlist.h"
 #include "Audio/WindowsCom.h"
+#include "AutoChanger.h"
 
 #include <juce_events/juce_events.h>
 
@@ -608,7 +609,121 @@ public:
     }
 };
 
+struct AutoChangeTests final : juce::UnitTest
+{
+    AutoChangeTests() : UnitTest ("Auto change", "quick") {}
+
+    using Adjust = std::function<void (AutoChanger::Input&)>;
+
+    /** Runs at 60 updates a second and returns the times of the changes. */
+    static std::vector<double> run (AutoChanger& changer, double seconds, double bpm, const Adjust& adjust = {})
+    {
+        std::vector<double> changes;
+
+        for (int i = 0; i < (int) (seconds * 60.0); ++i)
+        {
+            AutoChanger::Input input;
+            input.seconds = 100.0 + i / 60.0;
+            input.beatCount = 7 + (int) (i / 60.0 * bpm / 60.0);
+
+            if (adjust != nullptr)
+                adjust (input);
+
+            if (changer.update (input))
+                changes.push_back (input.seconds - 100.0);
+        }
+
+        return changes;
+    }
+
+    static Adjust quietBetween (double start, double end)
+    {
+        return [=] (AutoChanger::Input& input) { input.silent = input.seconds >= 100.0 + start && input.seconds < 100.0 + end; };
+    }
+
+    void expectTimes (const std::vector<double>& actual, const std::vector<double>& expected)
+    {
+        expectEquals ((int) actual.size(), (int) expected.size());
+
+        for (size_t i = 0; i < juce::jmin (actual.size(), expected.size()); ++i)
+            expectWithinAbsoluteError (actual[i], expected[i], 0.04);
+    }
+
+    void runTest() override
+    {
+        using Mode = AutoChanger::Mode;
+
+        beginTest ("Changes land on every 32nd beat");
+        {
+            AutoChanger changer;
+            expectTimes (run (changer, 50.0, 120.0), { 16.0, 32.0, 48.0 });
+        }
+
+        beginTest ("Fast beats don't change it too often");
+        {
+            AutoChanger changer;
+            changer.beatsPerChange = 4;
+            const auto changes = run (changer, 20.0, 180.0);
+            expect (changes.size() >= 2);
+
+            for (size_t i = 1; i < changes.size(); ++i)
+                expect (changes[i] - changes[i - 1] >= AutoChanger::shortestSeconds - 0.001);
+        }
+
+        beginTest ("Music without a beat still changes it, but silence doesn't");
+        {
+            AutoChanger music, silence;
+            expectTimes (run (music, 70.0, 0.0), { 60.0 });
+            expectTimes (run (silence, 70.0, 0.0, quietBetween (0.0, 1000.0)), {});
+        }
+
+        beginTest ("A gap starts a new track, but a short pause doesn't");
+        {
+            AutoChanger gap, pause, file;
+            gap.mode = pause.mode = file.mode = Mode::tracks;
+            expectTimes (run (gap, 30.0, 120.0, quietBetween (10.0, 12.0)), { 12.0 });
+            expectTimes (run (pause, 30.0, 120.0, quietBetween (10.0, 10.5)), {});
+
+            // While playing files, a quiet passage isn't a new track.
+            expectTimes (run (file, 30.0, 120.0, [quiet = quietBetween (10.0, 12.0)] (AutoChanger::Input& input)
+            {
+                quiet (input);
+                input.detectGaps = false;
+            }), {});
+        }
+
+        beginTest ("The first sound isn't a new track");
+        {
+            AutoChanger changer;
+            changer.mode = Mode::tracks;
+            expectTimes (run (changer, 10.0, 120.0, quietBetween (0.0, 5.0)), {});
+        }
+
+        beginTest ("A new file changes it at once and restarts the beat count");
+        {
+            AutoChanger changer;
+            expectTimes (run (changer, 30.0, 120.0, [&changer] (AutoChanger::Input& input)
+            {
+                if (juce::approximatelyEqual (input.seconds, 110.0))
+                    changer.trackStarted();
+            }), { 10.0, 26.0 });
+        }
+
+        beginTest ("Every 30 seconds, counting from the last visual chosen by hand");
+        {
+            AutoChanger changer;
+            changer.mode = Mode::time;
+            expectTimes (run (changer, 50.0, 120.0, [&changer] (AutoChanger::Input& input)
+            {
+                if (juce::approximatelyEqual (input.seconds, 110.0))
+                    changer.restart();
+            }), { 40.0 });
+        }
+    }
+};
+
 PlaylistTests playlistTests;
+AutoChangeTests autoChangeTests;
 FileTests fileTests;
 AnalysisTests analysisTests;
 DeviceTests deviceTests;

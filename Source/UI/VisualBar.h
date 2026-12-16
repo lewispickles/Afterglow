@@ -1,46 +1,33 @@
 #pragma once
 
-#include "Render/Renderer.h"
+#include "VisualController.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-/** Chooses the visual and its palette, and remembers the choices. Restyled in step 5. */
+/** The bar along the bottom, which chooses the visual and its palette. */
 class VisualBar final : public juce::Component,
-                        private juce::Timer
+                        private juce::ChangeListener
 {
 public:
-    VisualBar (Renderer&, juce::PropertiesFile&);
+    explicit VisualBar (VisualController&);
+    ~VisualBar() override;
 
-    /** Moves through the visuals or palettes, wrapping at each end. */
-    void stepVisual (int amount);
-    void stepPalette (int amount);
-
-    /** Picks a different visual and a random palette for it. */
-    void randomise();
-
-    /** Changes to a random visual every 30 seconds. */
-    void toggleAutoChange();
-    void toggleCrt();
-
-    std::function<void()> onFullscreenClicked;
+    std::function<void()> onFullscreenClicked, onTuneClicked;
     void setFullscreenState (bool isFullscreen);
+    void setTuneState (bool isPanelShown);
 
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
-    void timerCallback() override { randomise(); }
-    void setVisual (int index);
-    void setPalette (int index);
-    void setAutoChange (bool);
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { refresh(); }
     void refresh();
-    juce::String getPaletteKey (int visual) const;
 
-    Renderer& renderer;
-    juce::PropertiesFile& settings;
+    VisualController& controller;
 
     juce::TextButton previousButton { "<" }, nextButton { ">" };
     juce::ComboBox visualBox, paletteBox;
+    juce::TextButton favouriteButton, tuneButton { "Tune" };
     juce::TextButton randomButton { "Random" }, autoButton { "Auto" }, crtButton { "CRT" }, fullscreenButton { "Fullscreen" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VisualBar)

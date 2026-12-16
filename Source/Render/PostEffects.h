@@ -10,7 +10,7 @@ class PostEffects
 {
 public:
     /** Draws into the framebuffer given, which is usually the window's. */
-    void draw (const RenderContext&, const RenderTarget& picture, juce::uint32 outputFramebuffer, bool crt);
+    void draw (const RenderContext&, const RenderTarget& picture, juce::uint32 outputFramebuffer, float bloom, bool crt);
     void releaseResources();
 
 private:

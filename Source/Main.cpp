@@ -63,6 +63,9 @@ private:
 
         MainComponent& getMainComponent() { return *dynamic_cast<MainComponent*> (getContentComponent()); }
 
+        // Until something inside is clicked, the window itself has the keyboard focus.
+        bool keyPressed (const juce::KeyPress& key) override { return getMainComponent().keyPressed (key); }
+
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
 
     private:

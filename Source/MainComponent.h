@@ -3,7 +3,9 @@
 #include "Audio/AudioSourceManager.h"
 #include "Render/Renderer.h"
 #include "UI/SourcePanel.h"
+#include "UI/TuningPanel.h"
 #include "UI/VisualBar.h"
+#include "VisualController.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -38,15 +40,18 @@ private:
     void toggleFullscreen();
     void showControls();
     void hideControls();
+    void togglePanel (juce::Component&);
 
     AudioSourceManager audio;
     Analyser analyser { audio.getTap() };
     Renderer renderer { analyser };
+    VisualController visualController;
 
     juce::Component controls; // holds everything that fades
     juce::Label infoLabel;
     SourcePanel sourcePanel { audio };
-    VisualBar visualBar;
+    TuningPanel tuningPanel { visualController };
+    VisualBar visualBar { visualController };
 
     juce::ImageComponent splash; // the logo, shown briefly at launch
     juce::uint32 launchTime = 0;

@@ -10,7 +10,7 @@ constexpr juce::uint32 splashMilliseconds = 1800;
 }
 
 MainComponent::MainComponent (juce::PropertiesFile& settings)
-    : audio (settings), visualBar (renderer, settings)
+    : audio (settings), visualController (renderer, settings)
 {
     setWantsKeyboardFocus (true);
 
@@ -24,11 +24,14 @@ MainComponent::MainComponent (juce::PropertiesFile& settings)
     for (auto* child : std::initializer_list<juce::Component*> { &infoLabel, &sourcePanel, &visualBar })
         controls.addAndMakeVisible (child);
 
+    controls.addChildComponent (tuningPanel); // hidden until asked for
+
     splash.setImage (juce::ImageCache::getFromMemory (AssetData::Logo_png, AssetData::Logo_pngSize));
     splash.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (splash);
 
     sourcePanel.onIdealHeightChange = [this] { resized(); };
+    visualBar.onTuneClicked = [this] { togglePanel (tuningPanel); };
     visualBar.onFullscreenClicked = [this] { toggleFullscreen(); };
 
     setSize (1280, 720);
@@ -53,8 +56,12 @@ void MainComponent::resized()
     area.removeFromTop (8);
 
     const auto barArea = area.removeFromBottom (48);
-    visualBar.setBounds (barArea.withSizeKeepingCentre (juce::jmin (860, barArea.getWidth()), barArea.getHeight()));
+    visualBar.setBounds (barArea.withSizeKeepingCentre (juce::jmin (1000, barArea.getWidth()), barArea.getHeight()));
     area.removeFromBottom (8);
+
+    // In the corner above the bar. In a narrow window it covers part of the source panel.
+    tuningPanel.setBounds (area.withTrimmedLeft (juce::jmax (0, area.getWidth() - TuningPanel::idealWidth))
+                               .withTrimmedTop (juce::jmax (0, area.getHeight() - TuningPanel::idealHeight)));
 
     sourcePanel.setBounds (area.removeFromLeft (juce::jmin (400, area.getWidth()))
                                .removeFromTop (juce::jmin (sourcePanel.getIdealHeight(), area.getHeight())));
@@ -76,6 +83,10 @@ void MainComponent::timerCallback()
         lastMousePosition = position;
     }
 
+    const auto& playlist = audio.getPlaylist();
+    const auto isPlayingFiles = audio.getSource() == AudioSourceManager::Source::files && playlist.getCurrent() >= 0;
+    visualController.setTrack (isPlayingFiles ? playlist.getFile (playlist.getCurrent()).getFullPathName() : juce::String());
+
     if (splash.isVisible() && now - launchTime > splashMilliseconds)
         juce::Desktop::getInstance().getAnimator().fadeOut (&splash, 700);
 
@@ -89,7 +100,7 @@ void MainComponent::timerCallback()
     if (controlsShown)
         infoLabel.setText (juce::String (juce::roundToInt (renderer.getFps())) + " fps  |  "
                                + (renderer.getBpm() > 0.0f ? juce::String (juce::roundToInt (renderer.getBpm())) : juce::String ("--"))
-                               + " BPM  |  Left/Right: visual   Up/Down: palette   R: random   F: fullscreen   S: sources",
+                               + " BPM  |  Left/Right: visual   Up/Down: palette   R: random   F: fullscreen   S: sources   T: tune",
                            juce::dontSendNotification);
 
     if (const auto errors = renderer.getShaderErrors(); errors != shownErrors)
@@ -119,6 +130,15 @@ void MainComponent::hideControls()
     setMouseCursor (juce::MouseCursor::NoCursor);
 }
 
+void MainComponent::togglePanel (juce::Component& panel)
+{
+    // If the controls have faded, the first press brings the panel back.
+    panel.setVisible (! (controlsShown && panel.isVisible()));
+    visualBar.setTuneState (tuningPanel.isVisible());
+    lastActivity = juce::Time::getMillisecondCounter();
+    showControls();
+}
+
 void MainComponent::toggleFullscreen()
 {
     if (onToggleFullscreen == nullptr)
@@ -132,13 +152,14 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
     const auto isKey = [&key] (int code) { return key == juce::KeyPress (code); };
 
-    if (isKey (juce::KeyPress::leftKey))            visualBar.stepVisual (-1);
-    else if (isKey (juce::KeyPress::rightKey))      visualBar.stepVisual (1);
-    else if (isKey (juce::KeyPress::upKey))         visualBar.stepPalette (-1);
-    else if (isKey (juce::KeyPress::downKey))       visualBar.stepPalette (1);
-    else if (isKey ('r'))                           visualBar.randomise();
-    else if (isKey ('a'))                           visualBar.toggleAutoChange();
-    else if (isKey ('c'))                           visualBar.toggleCrt();
+    if (isKey (juce::KeyPress::leftKey))            visualController.stepVisual (-1);
+    else if (isKey (juce::KeyPress::rightKey))      visualController.stepVisual (1);
+    else if (isKey (juce::KeyPress::upKey))         visualController.stepPalette (-1);
+    else if (isKey (juce::KeyPress::downKey))       visualController.stepPalette (1);
+    else if (isKey ('r'))                           visualController.randomise();
+    else if (isKey ('a'))                           visualController.setAutoChange (! visualController.isAutoChange());
+    else if (isKey ('c'))                           visualController.toggleCrt();
+    else if (isKey ('l'))                           visualController.toggleFavourite();
     else if (isKey ('f') || isKey (juce::KeyPress::F11Key)) toggleFullscreen();
     else if (isKey ('m') && onNextMonitor != nullptr)       onNextMonitor();
     else if (isKey (juce::KeyPress::spaceKey))      audio.togglePlay();
@@ -154,13 +175,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
             showControls();
         }
     }
-    else if (isKey ('s'))
-    {
-        // If the controls have faded, the first press brings the panel back.
-        sourcePanel.setVisible (! (controlsShown && sourcePanel.isVisible()));
-        lastActivity = juce::Time::getMillisecondCounter();
-        showControls();
-    }
+    else if (isKey ('s'))                           togglePanel (sourcePanel);
+    else if (isKey ('t'))                           togglePanel (tuningPanel);
     else if (isKey (juce::KeyPress::escapeKey) && isFullscreen != nullptr && isFullscreen())
     {
         toggleFullscreen();

@@ -2,7 +2,7 @@
 
 using namespace juce::gl;
 
-void PostEffects::draw (const RenderContext& context, const RenderTarget& picture, juce::uint32 outputFramebuffer, bool crt)
+void PostEffects::draw (const RenderContext& context, const RenderTarget& picture, juce::uint32 outputFramebuffer, float bloom, bool crt)
 {
     constexpr auto unit = RenderContext::firstFreeTextureUnit;
     const auto setSource = [] (juce::OpenGLShaderProgram& program) { program.setUniform ("uPicture", (GLint) unit); };
@@ -48,7 +48,7 @@ void PostEffects::draw (const RenderContext& context, const RenderTarget& pictur
     {
         setSource (program);
         program.setUniform ("uBloom", (GLint) (unit + 1));
-        program.setUniform ("uBloomScale", 1.0f / (float) juce::jmax ((size_t) 1, numLevels));
+        program.setUniform ("uBloomScale", bloom / (float) juce::jmax ((size_t) 1, numLevels));
         program.setUniform ("uCrt", crt ? 1.0f : 0.0f);
     });
 }
