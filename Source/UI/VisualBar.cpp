@@ -23,12 +23,11 @@ VisualBar::VisualBar (VisualController& controllerToUse) : controller (controlle
     autoButton.onClick = [this] { controller.setAutoChange (! controller.isAutoChange()); };
     crtButton.onClick = [this] { controller.toggleCrt(); };
     christmasButton.onClick = [this] { controller.setChristmas (! controller.isChristmas()); };
-    tvButton.onClick = [this] { if (onTvClicked != nullptr) onTvClicked(); };
     fullscreenButton.onClick = [this] { if (onFullscreenClicked != nullptr) onFullscreenClicked(); };
 
     for (auto* child : std::initializer_list<juce::Component*> { &previousButton, &visualBox, &nextButton, &favouriteButton, &paletteBox,
                                                                 &tuneButton, &randomButton, &autoButton, &crtButton,
-                                                                &christmasButton, &tvButton, &fullscreenButton })
+                                                                &christmasButton, &fullscreenButton })
     {
         addAndMakeVisible (child);
         child->setWantsKeyboardFocus (false);
@@ -51,11 +50,6 @@ VisualBar::~VisualBar()
 void VisualBar::setFullscreenState (bool isFullscreen)
 {
     fullscreenButton.setToggleState (isFullscreen, juce::dontSendNotification);
-}
-
-void VisualBar::setTvState (bool isCasting)
-{
-    tvButton.setToggleState (isCasting, juce::dontSendNotification);
 }
 
 void VisualBar::setTuneState (bool isPanelShown)
@@ -118,7 +112,6 @@ void VisualBar::resized()
     add (autoButton, 1.0f);
     add (crtButton, 1.0f);
     add (christmasButton, 1.7f);
-    add (tvButton, 1.8f);
-    add (fullscreenButton, 1.8f);
+    add (fullscreenButton, 1.9f);
     row.performLayout (getLocalBounds().reduced (7, 10));
 }

@@ -21,19 +21,6 @@ RECT getMonitorArea (HMONITOR monitor)
     return info.rcMonitor;
 }
 
-std::vector<HMONITOR> getMonitors()
-{
-    std::vector<HMONITOR> monitors;
-
-    EnumDisplayMonitors (nullptr, nullptr, [] (HMONITOR monitor, HDC, LPRECT, LPARAM list) -> BOOL
-    {
-        reinterpret_cast<std::vector<HMONITOR>*> (list)->push_back (monitor);
-        return TRUE;
-    }, reinterpret_cast<LPARAM> (&monitors));
-
-    return monitors;
-}
-
 void cover (HWND handle, const RECT& area)
 {
     SetWindowPos (handle, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top,
@@ -74,7 +61,13 @@ void Fullscreen::toggle()
 void Fullscreen::moveToNextMonitor()
 {
     const auto handle = (HWND) getHandle();
-    const auto monitors = getMonitors();
+    std::vector<HMONITOR> monitors;
+
+    EnumDisplayMonitors (nullptr, nullptr, [] (HMONITOR monitor, HDC, LPRECT, LPARAM list) -> BOOL
+    {
+        reinterpret_cast<std::vector<HMONITOR>*> (list)->push_back (monitor);
+        return TRUE;
+    }, reinterpret_cast<LPARAM> (&monitors));
 
     if (handle == nullptr || monitors.size() < 2)
         return;
@@ -96,27 +89,4 @@ void Fullscreen::moveToNextMonitor()
     const auto width = std::min (bounds.right - bounds.left, area.right - area.left);
     const auto height = std::min (bounds.bottom - bounds.top, area.bottom - area.top);
     SetWindowPos (handle, nullptr, (area.left + area.right - width) / 2, (area.top + area.bottom - height) / 2, width, height, SWP_NOZORDER);
-}
-
-bool Fullscreen::coverMonitor (const juce::String& name)
-{
-    const auto handle = (HWND) getHandle();
-
-    for (auto* monitor : getMonitors())
-    {
-        MONITORINFOEXW info {};
-        info.cbSize = sizeof (info);
-
-        if (handle == nullptr || ! GetMonitorInfoW (monitor, &info) || name != juce::String (info.szDevice))
-            continue;
-
-        if (saved == nullptr)
-            toggle();
-
-        cover (handle, info.rcMonitor);
-        SetForegroundWindow (handle); // so that the keyboard shortcuts work
-        return true;
-    }
-
-    return false;
 }

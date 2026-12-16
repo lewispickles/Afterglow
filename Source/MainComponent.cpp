@@ -52,7 +52,6 @@ MainComponent::MainComponent (juce::PropertiesFile& settings, Updater& updaterTo
 
     sourcePanel.onIdealHeightChange = [this] { resized(); };
     visualBar.onTuneClicked = [this] { togglePanel (tuningPanel); };
-    visualBar.onTvClicked = [this] { if (onToggleTv != nullptr) onToggleTv(); };
     visualBar.onFullscreenClicked = [this] { toggleFullscreen(); };
 
     setSize (1280, 720);
@@ -87,7 +86,7 @@ void MainComponent::resized()
     area.removeFromTop (8);
 
     const auto barArea = area.removeFromBottom (48);
-    visualBar.setBounds (barArea.withSizeKeepingCentre (juce::jmin (1256, barArea.getWidth()), barArea.getHeight()));
+    visualBar.setBounds (barArea.withSizeKeepingCentre (juce::jmin (1120, barArea.getWidth()), barArea.getHeight()));
     area.removeFromBottom (8);
 
     // In the corner above the bar. In a narrow window it covers part of the source panel.
@@ -131,7 +130,7 @@ void MainComponent::timerCallback()
     if (controlsShown)
         infoLabel.setText (juce::String (juce::roundToInt (renderer.getFps())) + " fps  |  "
                                + (renderer.getBpm() > 0.0f ? juce::String (juce::roundToInt (renderer.getBpm())) : juce::String ("--"))
-                               + " BPM  |  Left/Right: visual   Up/Down: palette   R: random   F: fullscreen   S: sources   T: tune   X: Christmas   K: cast to TV",
+                               + " BPM  |  Left/Right: visual   Up/Down: palette   R: random   F: fullscreen   S: sources   T: tune   X: Christmas",
                            juce::dontSendNotification);
 
     if (const auto errors = renderer.getShaderErrors(); errors != shownErrors)
@@ -176,13 +175,7 @@ void MainComponent::toggleFullscreen()
         return;
 
     onToggleFullscreen();
-    updateWindowState();
-}
-
-void MainComponent::updateWindowState()
-{
     visualBar.setFullscreenState (isFullscreen());
-    visualBar.setTvState (isCasting());
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
@@ -200,7 +193,6 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     else if (isKey ('l'))                           visualController.toggleFavourite();
     else if (isKey ('f') || isKey (juce::KeyPress::F11Key)) toggleFullscreen();
     else if (isKey ('m') && onNextMonitor != nullptr)       onNextMonitor();
-    else if (isKey ('k') && onToggleTv != nullptr)          onToggleTv();
     else if (isKey (juce::KeyPress::spaceKey))      audio.togglePlay();
     else if (isKey ('h'))
     {
