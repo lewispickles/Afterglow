@@ -9,8 +9,8 @@ constexpr juce::uint32 hideDelayMilliseconds = 3000;
 constexpr juce::uint32 splashMilliseconds = 1800;
 }
 
-MainComponent::MainComponent (juce::PropertiesFile& settings)
-    : audio (settings), visualController (renderer, settings)
+MainComponent::MainComponent (juce::PropertiesFile& settings, Updater& updaterToUse)
+    : updater (updaterToUse), audio (settings), visualController (renderer, settings)
 {
     setWantsKeyboardFocus (true);
 
@@ -23,6 +23,26 @@ MainComponent::MainComponent (juce::PropertiesFile& settings)
 
     for (auto* child : std::initializer_list<juce::Component*> { &infoLabel, &sourcePanel, &visualBar })
         controls.addAndMakeVisible (child);
+
+    updateButton.setWantsKeyboardFocus (false);
+    updateButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff2de2c5));
+    updateButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff101218));
+    updateButton.onClick = [this]
+    {
+        if (updater.getState() == Updater::State::ready)
+        {
+            updater.requestRestart();
+            juce::JUCEApplication::getInstance()->systemRequestedQuit();
+        }
+        else
+        {
+            Updater::openDownloadPage();
+        }
+    };
+
+    controls.addChildComponent (updateButton);
+    updater.addChangeListener (this);
+    changeListenerCallback (nullptr);
 
     controls.addChildComponent (tuningPanel); // hidden until asked for
 
@@ -43,7 +63,16 @@ MainComponent::MainComponent (juce::PropertiesFile& settings)
 MainComponent::~MainComponent()
 {
     stopTimer();
+    updater.removeChangeListener (this);
     renderer.detach();
+}
+
+void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    const auto state = updater.getState();
+    updateButton.setVisible (state == Updater::State::ready || state == Updater::State::manual);
+    updateButton.setButtonText (state == Updater::State::ready ? "Restart to update to " + updater.getNewVersion()
+                                                               : "Get version " + updater.getNewVersion());
 }
 
 void MainComponent::resized()
@@ -53,10 +82,11 @@ void MainComponent::resized()
 
     auto area = getLocalBounds().reduced (margin);
     infoLabel.setBounds (area.removeFromTop (26));
+    updateButton.setBounds (infoLabel.getBounds().removeFromRight (230).reduced (2));
     area.removeFromTop (8);
 
     const auto barArea = area.removeFromBottom (48);
-    visualBar.setBounds (barArea.withSizeKeepingCentre (juce::jmin (1000, barArea.getWidth()), barArea.getHeight()));
+    visualBar.setBounds (barArea.withSizeKeepingCentre (juce::jmin (1120, barArea.getWidth()), barArea.getHeight()));
     area.removeFromBottom (8);
 
     // In the corner above the bar. In a narrow window it covers part of the source panel.
@@ -100,7 +130,7 @@ void MainComponent::timerCallback()
     if (controlsShown)
         infoLabel.setText (juce::String (juce::roundToInt (renderer.getFps())) + " fps  |  "
                                + (renderer.getBpm() > 0.0f ? juce::String (juce::roundToInt (renderer.getBpm())) : juce::String ("--"))
-                               + " BPM  |  Left/Right: visual   Up/Down: palette   R: random   F: fullscreen   S: sources   T: tune",
+                               + " BPM  |  Left/Right: visual   Up/Down: palette   R: random   F: fullscreen   S: sources   T: tune   X: Christmas",
                            juce::dontSendNotification);
 
     if (const auto errors = renderer.getShaderErrors(); errors != shownErrors)
@@ -159,6 +189,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     else if (isKey ('r'))                           visualController.randomise();
     else if (isKey ('a'))                           visualController.setAutoChange (! visualController.isAutoChange());
     else if (isKey ('c'))                           visualController.toggleCrt();
+    else if (isKey ('x'))                           visualController.setChristmas (! visualController.isChristmas());
     else if (isKey ('l'))                           visualController.toggleFavourite();
     else if (isKey ('f') || isKey (juce::KeyPress::F11Key)) toggleFullscreen();
     else if (isKey ('m') && onNextMonitor != nullptr)       onNextMonitor();

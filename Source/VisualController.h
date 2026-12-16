@@ -53,6 +53,13 @@ public:
     */
     void setTrack (const juce::String& path);
 
+    /** Adds the Christmas visuals, decorates the others, and turns the palettes festive. */
+    void setChristmas (bool);
+    bool isChristmas() const noexcept                   { return renderer.isChristmas(); }
+
+    /** The Christmas visuals are only available in Christmas mode. */
+    bool isAvailable (int visual) const                 { return isChristmas() || ! renderer.isForChristmas (visual); }
+
     void toggleCrt();
     bool isCrt() const noexcept                         { return renderer.isCrt(); }
 
@@ -68,6 +75,7 @@ private:
     std::vector<bool> favourites;
     bool favouritesOnly = false;
     juce::String track;
+    int visualBeforeChristmas = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VisualController)
 };

@@ -5,6 +5,7 @@
 #include "UI/SourcePanel.h"
 #include "UI/TuningPanel.h"
 #include "UI/VisualBar.h"
+#include "Update/Updater.h"
 #include "VisualController.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -14,10 +15,11 @@
 */
 class MainComponent final : public juce::Component,
                             public juce::FileDragAndDropTarget,
+                            private juce::ChangeListener,
                             private juce::Timer
 {
 public:
-    explicit MainComponent (juce::PropertiesFile& settings);
+    MainComponent (juce::PropertiesFile& settings, Updater&);
     ~MainComponent() override;
 
     /** Adds files and folders to the playlist and plays them. */
@@ -37,11 +39,13 @@ public:
 
 private:
     void timerCallback() override;
+    void changeListenerCallback (juce::ChangeBroadcaster*) override; // from the updater
     void toggleFullscreen();
     void showControls();
     void hideControls();
     void togglePanel (juce::Component&);
 
+    Updater& updater;
     AudioSourceManager audio;
     Analyser analyser { audio.getTap() };
     Renderer renderer { analyser };
@@ -49,8 +53,9 @@ private:
 
     juce::Component controls; // holds everything that fades
     juce::Label infoLabel;
+    juce::TextButton updateButton; // shown when there is a new version
     SourcePanel sourcePanel { audio };
-    TuningPanel tuningPanel { visualController };
+    TuningPanel tuningPanel { visualController, updater };
     VisualBar visualBar { visualController };
 
     juce::ImageComponent splash; // the logo, shown briefly at launch

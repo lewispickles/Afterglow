@@ -73,6 +73,7 @@ struct NamedVisual
 {
     juce::String name;
     std::unique_ptr<VisualMode> mode;
+    bool isForChristmas = false; // only offered in Christmas mode
 };
 
 /** Every visual, in display order. */

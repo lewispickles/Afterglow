@@ -1,3 +1,5 @@
+#include <juce_audio_processors/juce_audio_processors.h> // before anything that includes windows.h
+
 #include "Analysis/AnalysisEngine.h"
 #include "Audio/AudioFiles.h"
 #include "Audio/FilePlayer.h"
@@ -7,6 +9,8 @@
 #include "Audio/Playlist.h"
 #include "Audio/WindowsCom.h"
 #include "AutoChanger.h"
+#include "Link/AudioLink.h"
+#include "Update/Release.h"
 
 #include <juce_events/juce_events.h>
 
@@ -23,6 +27,9 @@ constexpr double tone = 440.0;
 
 /** The output device for the device tests. Empty means the Windows default. */
 juce::String testDevice;
+
+/** The plug-in to test, from the command line. */
+juce::File testPlugin;
 
 /** A sine on the left, and one an octave higher on the right. */
 juce::AudioBuffer<float> makeTone (double sampleRate, double seconds, float level)
@@ -722,7 +729,217 @@ struct AutoChangeTests final : juce::UnitTest
     }
 };
 
+struct ReleaseTests final : juce::UnitTest
+{
+    ReleaseTests() : UnitTest ("Updates", "quick") {}
+
+    static juce::String makeReply (const juce::String& tag, const juce::String& name, const juce::String& url, const juce::String& digest)
+    {
+        return R"({"tag_name":")" + tag + R"(","assets":[{"name":"other.zip"},{"name":")" + name
+                 + R"(","browser_download_url":")" + url + R"(","digest":")" + digest + R"("}]})";
+    }
+
+    void runTest() override
+    {
+        const juce::String fileName = "AFTERGLOW-1.2.3-Setup.exe";
+        const auto url = "https://github.com/lewispickles/Afterglow/releases/download/v1.2.3/" + fileName;
+        const auto digest = "sha256:" + juce::String::repeatedString ("aB", 32);
+
+        beginTest ("Versions are compared as numbers");
+        expect (Release::isNewer ("0.10.0", "0.9.0"));
+        expect (Release::isNewer ("1.0", "0.9.9"));
+        expect (Release::isNewer ("0.3.1", "0.3"));
+        expect (! Release::isNewer ("0.3.0", "0.3"));
+        expect (! Release::isNewer ("0.2.9", "0.3.0"));
+
+        beginTest ("Reads a release");
+        const auto release = Release::parse (makeReply ("v1.2.3", fileName, url, digest));
+        expect (release.has_value());
+
+        if (release.has_value())
+        {
+            expectEquals (release->version, juce::String ("1.2.3"));
+            expectEquals (release->url, url);
+            expectEquals (release->sha256, juce::String::repeatedString ("ab", 32));
+        }
+
+        beginTest ("Refuses anything unexpected");
+        expect (! Release::parse ("").has_value());
+        expect (! Release::parse ("{}").has_value());
+        expect (! Release::parse (makeReply ("v1.2.4", fileName, url, digest)).has_value());
+        expect (! Release::parse (makeReply ("latest", fileName, url, digest)).has_value());
+        expect (! Release::parse (makeReply ("v1.2.3", fileName, url, "")).has_value());
+        expect (! Release::parse (makeReply ("v1.2.3", fileName, url, "sha256:1234")).has_value());
+        expect (! Release::parse (makeReply ("v1.2.3", fileName, "https://example.com/" + fileName, digest)).has_value());
+        expect (! Release::parse (makeReply ("v1.2.3", fileName, "https://github.com/someone/else/releases/download/v1.2.3/" + fileName, digest)).has_value());
+    }
+};
+
+struct LinkTests final : juce::UnitTest
+{
+    LinkTests() : UnitTest ("Plug-in link", "quick") {}
+
+    void runTest() override
+    {
+        const auto linkName = "AFTERGLOW test " + juce::Uuid().toString();
+        const auto audio = makeTone (48000.0, 0.5, 0.5f);
+        const auto* left = audio.getReadPointer (0);
+        const auto* right = audio.getReadPointer (1);
+        std::vector<float> outLeft (70000), outRight (70000);
+
+        beginTest ("Audio arrives unchanged");
+        AudioLink app (linkName), first (linkName), second (linkName);
+        expect (app.isOpen() && first.isOpen());
+        expect (! app.hasSender() && ! first.hasListener());
+
+        first.send (left, right, 100, 44100.0); // before the app is listening, so it isn't heard
+        app.startListening();
+        expectEquals (app.receive (outLeft.data(), outRight.data(), 1000), 0);
+        expect (first.hasListener());
+
+        int received = 0;
+
+        for (int start = 0; start < 20000; start += 500)
+        {
+            first.send (left + start, right + start, 500, 48000.0);
+            received += app.receive (outLeft.data() + received, outRight.data() + received, 1000);
+        }
+
+        expectEquals (received, 20000);
+        expect (std::equal (left, left + 20000, outLeft.begin()));
+        expect (std::equal (right, right + 20000, outRight.begin()));
+        expectEquals (app.getSampleRate(), 48000.0);
+
+        beginTest ("Only one plug-in is heard at a time");
+        second.send (left, right, 500, 48000.0);
+        expectEquals (app.receive (outLeft.data(), outRight.data(), 1000), 0);
+        expect (second.isTakenByAnother() && ! first.isTakenByAnother());
+
+        beginTest ("Another takes over when the first stops");
+        juce::Thread::sleep (1100);
+        expect (! app.hasSender());
+        second.send (left, right, 500, 48000.0);
+        expectEquals (app.receive (outLeft.data(), outRight.data(), 1000), 500);
+        expect (! second.isTakenByAnother());
+
+        beginTest ("Falling behind skips to the newest audio");
+        for (int i = 0; i < 10; ++i)
+            second.send (left, right, 20000, 48000.0);
+
+        expectEquals (app.receive (outLeft.data(), outRight.data(), 1000), 1000);
+        expect (std::equal (left + 19000, left + 20000, outLeft.begin()));
+        expectEquals (app.receive (outLeft.data(), outRight.data(), 1000), 0);
+    }
+};
+
+/** Loads the real plug-in as a DAW would. Run with --plugin "path to AFTERGLOW Link.vst3". */
+struct PluginTests final : juce::UnitTest
+{
+    PluginTests() : UnitTest ("AFTERGLOW Link plug-in", "plugin") {}
+
+    void runTest() override
+    {
+        beginTest ("Loads, passes audio through and sends it to the app");
+
+        juce::VST3PluginFormat format;
+        juce::OwnedArray<juce::PluginDescription> found;
+        format.findAllTypesForFile (found, testPlugin.getFullPathName());
+        expectEquals (found.size(), 1);
+
+        if (found.isEmpty())
+            return;
+
+        juce::String error;
+        const auto plugin = format.createInstanceFromDescription (*found[0], 48000.0, 512, error);
+        expect (plugin != nullptr, error);
+
+        if (plugin == nullptr)
+            return;
+
+        logMessage ("  " + plugin->getName() + " " + found[0]->version + ", " + found[0]->category);
+        plugin->prepareToPlay (48000.0, 512);
+
+        AudioLink app;
+        app.startListening();
+        const auto audio = makeTone (48000.0, 0.5, 0.5f);
+        std::vector<float> left (48000), right (48000);
+        int received = 0;
+        auto isUnchanged = true;
+
+        for (int start = 0; start + 512 <= audio.getNumSamples(); start += 512)
+        {
+            juce::AudioBuffer<float> block (2, 512);
+            juce::MidiBuffer midi;
+
+            for (int channel = 0; channel < 2; ++channel)
+                block.copyFrom (channel, 0, audio, channel, start, 512);
+
+            plugin->processBlock (block, midi);
+
+            for (int channel = 0; channel < 2; ++channel)
+                isUnchanged = isUnchanged && std::equal (block.getReadPointer (channel), block.getReadPointer (channel) + 512, audio.getReadPointer (channel, start));
+
+            received += app.receive (left.data() + received, right.data() + received, 4096);
+        }
+
+        expect (isUnchanged);
+        expect (received > 20000);
+        expectWithinAbsoluteError (measurePitch (left.data(), received, 48000.0), tone, 1.0);
+        expectWithinAbsoluteError (measurePitch (right.data(), received, 48000.0), tone * 2.0, 1.0);
+        plugin->releaseResources();
+    }
+};
+
+/** Opens every ASIO driver and lists its inputs. Run with --asio. */
+struct AsioTests final : juce::UnitTest
+{
+    AsioTests() : UnitTest ("ASIO", "asio") {}
+
+    void runTest() override
+    {
+        struct Counter final : juce::AudioIODeviceCallback
+        {
+            void audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const*, int, int numSamples,
+                                                   const juce::AudioIODeviceCallbackContext&) override
+            {
+                total += numSamples;
+
+                for (int i = 0; i < numInputs; ++i)
+                    peak = juce::jmax (peak.load(), juce::FloatVectorOperations::findMaximum (inputs[i], numSamples));
+            }
+
+            void audioDeviceAboutToStart (juce::AudioIODevice*) override {}
+            void audioDeviceStopped() override {}
+
+            std::atomic<int> total { 0 };
+            std::atomic<float> peak { 0.0f };
+        };
+
+        beginTest ("Lists and opens drivers");
+        Counter unused;
+        AudioEndpoint list (AudioEndpoint::Direction::input, unused);
+
+        for (const auto& device : list.getDeviceNames())
+        {
+            if (! device.startsWith ("ASIO: "))
+                continue;
+
+            Counter counter;
+            AudioEndpoint endpoint (AudioEndpoint::Direction::input, counter);
+            endpoint.setDevice (device);
+            endpoint.open();
+            juce::Thread::sleep (1500);
+            logMessage ("  " + device + "  |  " + endpoint.getStatus() + "  |  inputs: " + juce::String (endpoint.getNumChannelsAvailable())
+                        + " (" + endpoint.getChannelNames().joinIntoString (", ") + ")  |  samples: " + juce::String (counter.total.load()) + "  |  peak: " + juce::String (counter.peak.load(), 5));
+        }
+    }
+};
+
 PlaylistTests playlistTests;
+ReleaseTests releaseTests;
+LinkTests linkTests;
+PluginTests pluginTests;
+AsioTests asioTests;
 AutoChangeTests autoChangeTests;
 FileTests fileTests;
 AnalysisTests analysisTests;
@@ -752,7 +969,18 @@ int main (int argc, char* argv[])
 
     run ("quick");
 
-    if (const juce::StringArray arguments (argv, argc); arguments.contains ("--devices"))
+    const juce::StringArray arguments (argv, argc);
+
+    if (arguments.contains ("--plugin"))
+    {
+        testPlugin = juce::File::getCurrentWorkingDirectory().getChildFile (arguments[arguments.indexOf ("--plugin") + 1]);
+        run ("plugin");
+    }
+
+    if (arguments.contains ("--asio"))
+        run ("asio");
+
+    if (arguments.contains ("--devices"))
     {
         testDevice = arguments[arguments.indexOf ("--devices") + 1];
         run ("devices");

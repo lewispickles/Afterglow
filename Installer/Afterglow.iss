@@ -37,6 +37,8 @@ Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm
 
 [Files]
 Source: "{#Artefacts}\Release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Artefacts}\Release\AFTERGLOW Link.vst3\*"; DestDir: "{app}\AFTERGLOW Link.vst3"; Flags: ignoreversion recursesubdirs
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -44,3 +46,27 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; The updater asks for this when someone chooses to restart.
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: ShouldRelaunch
+
+[Code]
+function ShouldRelaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+
+{ The updater starts this just before the app has finished closing. }
+function InitializeSetup: Boolean;
+var
+  Attempts: Integer;
+begin
+  if WizardSilent then
+    for Attempts := 1 to 150 do
+    begin
+      if not CheckForMutexes('AFTERGLOW-Running') then
+        Break;
+      Sleep(100);
+    end;
+
+  Result := True;
+end;

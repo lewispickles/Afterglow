@@ -18,9 +18,27 @@ constexpr std::array<AutoChoice, 6> autoChoices
     { "When a new track starts",      AutoChanger::Mode::tracks, 0 },
     { "Every 30 seconds",             AutoChanger::Mode::time, 0 },
 }};
+
+juce::String describe (const Updater& updater)
+{
+    const juce::String version = "Version " JUCE_APPLICATION_VERSION_STRING;
+
+    switch (updater.getState())
+    {
+        case Updater::State::idle:        return version;
+        case Updater::State::upToDate:    return version + ", up to date";
+        case Updater::State::downloading: return version + ", downloading " + updater.getNewVersion();
+        case Updater::State::ready:       return version + ", " + updater.getNewVersion() + " installs when you close";
+        case Updater::State::manual:      return version + ", " + updater.getNewVersion() + " is available";
+        case Updater::State::failed:      return version + ", couldn't check for updates";
+    }
+
+    return version;
+}
 } // namespace
 
-TuningPanel::TuningPanel (VisualController& controllerToUse) : controller (controllerToUse)
+TuningPanel::TuningPanel (VisualController& controllerToUse, Updater& updaterToUse)
+    : controller (controllerToUse), updater (updaterToUse)
 {
     for (auto* title : { &titleLabel, &autoTitleLabel })
     {
@@ -65,7 +83,11 @@ TuningPanel::TuningPanel (VisualController& controllerToUse) : controller (contr
     resetButton.onClick = [this] { controller.resetTuning(); };
     favouritesButton.onClick = [this] { controller.setFavouritesOnly (favouritesButton.getToggleState()); };
 
-    for (auto* component : std::initializer_list<juce::Component*> { &resetButton, &modeBox, &favouritesButton })
+    updateButton.onClick = [this] { updater.setAutomatic (updateButton.getToggleState()); };
+    versionLabel.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.65f));
+    versionLabel.setFont (juce::FontOptions (13.0f));
+
+    for (auto* component : std::initializer_list<juce::Component*> { &resetButton, &modeBox, &favouritesButton, &updateButton, &versionLabel })
         addAndMakeVisible (component);
 
     // Leave the keyboard to the app's shortcuts.
@@ -73,12 +95,14 @@ TuningPanel::TuningPanel (VisualController& controllerToUse) : controller (contr
         child->setWantsKeyboardFocus (false);
 
     controller.addChangeListener (this);
+    updater.addChangeListener (this);
     refresh();
 }
 
 TuningPanel::~TuningPanel()
 {
     controller.removeChangeListener (this);
+    updater.removeChangeListener (this);
 }
 
 void TuningPanel::refresh()
@@ -98,6 +122,8 @@ void TuningPanel::refresh()
     }
 
     favouritesButton.setToggleState (controller.isFavouritesOnly(), juce::dontSendNotification);
+    updateButton.setToggleState (updater.isAutomatic(), juce::dontSendNotification);
+    versionLabel.setText (describe (updater), juce::dontSendNotification);
 }
 
 void TuningPanel::paint (juce::Graphics& g)
@@ -132,4 +158,7 @@ void TuningPanel::resized()
     modeBox.setBounds (area.removeFromTop (rowHeight));
     area.removeFromTop (gap);
     favouritesButton.setBounds (area.removeFromTop (rowHeight));
+    area.removeFromTop (gap * 2);
+    updateButton.setBounds (area.removeFromTop (rowHeight));
+    versionLabel.setBounds (area.removeFromTop (rowHeight));
 }

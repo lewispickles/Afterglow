@@ -25,6 +25,8 @@ public:
 
     static constexpr float normalFadeSeconds = 0.8f;
 
+    bool isForChristmas (int index) const { return visuals[(size_t) index].isForChristmas; }
+
     /** Crossfades to another visual. */
     void setVisual (int index, float secondsToFade = normalFadeSeconds) noexcept
     {
@@ -54,6 +56,10 @@ public:
     void setCrt (bool shouldBeOn) noexcept { crt = shouldBeOn; }
     bool isCrt() const noexcept { return crt; }
 
+    /** Draws fairy lights and snow over every visual. */
+    void setChristmas (bool shouldBeOn) noexcept { christmas = shouldBeOn; }
+    bool isChristmas() const noexcept { return christmas; }
+
     float getFps() const noexcept { return fps.load (std::memory_order_relaxed); }
     float getBpm() const noexcept { return bpm.load (std::memory_order_relaxed); }
     int getBeatCount() const noexcept { return beatCount.load (std::memory_order_relaxed); }
@@ -81,7 +87,8 @@ private:
         = std::vector<std::array<std::atomic<float>, tuningRanges.size()>> (visuals.size());
     std::atomic<int> wantedVisual { 0 };
     std::atomic<float> fadeSeconds { normalFadeSeconds };
-    std::atomic<bool> crt { false };
+    std::atomic<bool> crt { false }, christmas { false };
+    float christmasAmount = 0.0f; // fades the decorations in and out
 
     // The visual being shown, and the one it is replacing during a crossfade.
     int currentVisual = 0, previousVisual = 0;

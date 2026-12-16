@@ -4,6 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $dist = Join-Path $root 'dist'
+$artefacts = Join-Path $root 'build\Afterglow_artefacts\Release'
 
 function Assert-Success ([string] $step) {
     if ($LASTEXITCODE -ne 0) { throw "$step failed" }
@@ -23,16 +24,16 @@ try {
     # From scratch, because Visual Studio doesn't notice when only the version number changes.
     cmake --build --preset release --clean-first
     Assert-Success 'Building'
-    & "$root\build\AfterglowTests_artefacts\Release\AfterglowTests.exe" | Select-Object -Last 1
+    & "$root\build\AfterglowTests_artefacts\Release\AfterglowTests.exe" --plugin "$artefacts\AFTERGLOW Link.vst3" | Select-Object -Last 1
     Assert-Success 'Testing'
 
-    $built = (Get-Item "$root\build\Afterglow_artefacts\Release\AFTERGLOW.exe").VersionInfo.FileVersion
+    $built = (Get-Item "$artefacts\AFTERGLOW.exe").VersionInfo.FileVersion
     if ($built -ne $version) { throw "The app says it is version $built, not $version" }
 
     New-Item -ItemType Directory -Force $dist | Out-Null
     & $compiler /Qp "/DAppVersion=$version" "$PSScriptRoot\Afterglow.iss"
     Assert-Success 'Making the installer'
-    Compress-Archive -Path "$root\build\Afterglow_artefacts\Release\AFTERGLOW.exe" -DestinationPath "$dist\AFTERGLOW-$version-Portable.zip" -Force
+    Compress-Archive -Path "$artefacts\AFTERGLOW.exe", "$artefacts\AFTERGLOW Link.vst3", "$root\LICENSE" -DestinationPath "$dist\AFTERGLOW-$version-Portable.zip" -Force
 }
 finally {
     Pop-Location

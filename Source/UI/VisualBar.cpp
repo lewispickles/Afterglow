@@ -7,8 +7,7 @@ const juce::String star = juce::String::fromUTF8 ("\xe2\x98\x85");
 
 VisualBar::VisualBar (VisualController& controllerToUse) : controller (controllerToUse)
 {
-    for (int i = 0; i < controller.getNumVisuals(); ++i)
-        visualBox.addItem (controller.getVisualName (i), i + 1);
+    fillVisualBox();
 
     for (size_t p = 0; p < palettes.size(); ++p)
         paletteBox.addItem (palettes[p].name, (int) p + 1);
@@ -23,16 +22,21 @@ VisualBar::VisualBar (VisualController& controllerToUse) : controller (controlle
     randomButton.onClick = [this] { controller.randomise(); };
     autoButton.onClick = [this] { controller.setAutoChange (! controller.isAutoChange()); };
     crtButton.onClick = [this] { controller.toggleCrt(); };
+    christmasButton.onClick = [this] { controller.setChristmas (! controller.isChristmas()); };
     fullscreenButton.onClick = [this] { if (onFullscreenClicked != nullptr) onFullscreenClicked(); };
 
     for (auto* child : std::initializer_list<juce::Component*> { &previousButton, &visualBox, &nextButton, &favouriteButton, &paletteBox,
-                                                                &tuneButton, &randomButton, &autoButton, &crtButton, &fullscreenButton })
+                                                                &tuneButton, &randomButton, &autoButton, &crtButton,
+                                                                &christmasButton, &fullscreenButton })
     {
         addAndMakeVisible (child);
         child->setWantsKeyboardFocus (false);
         child->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff2de2c5));
         child->setColour (juce::TextButton::textColourOnId, juce::Colour (0xff101218));
     }
+
+    christmasButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffd8313c));
+    christmasButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
 
     controller.addChangeListener (this);
     refresh();
@@ -53,8 +57,21 @@ void VisualBar::setTuneState (bool isPanelShown)
     tuneButton.setToggleState (isPanelShown, juce::dontSendNotification);
 }
 
+void VisualBar::fillVisualBox()
+{
+    showsChristmasVisuals = controller.isChristmas();
+    visualBox.clear (juce::dontSendNotification);
+
+    for (int i = 0; i < controller.getNumVisuals(); ++i)
+        if (controller.isAvailable (i))
+            visualBox.addItem (controller.getVisualName (i), i + 1);
+}
+
 void VisualBar::refresh()
 {
+    if (showsChristmasVisuals != controller.isChristmas())
+        fillVisualBox();
+
     for (int i = 0; i < controller.getNumVisuals(); ++i)
         visualBox.changeItemText (i + 1, controller.getVisualName (i) + (controller.isFavourite (i) ? "  " + star : juce::String()));
 
@@ -62,6 +79,7 @@ void VisualBar::refresh()
     paletteBox.setSelectedId (controller.getPalette() + 1, juce::dontSendNotification);
     favouriteButton.setToggleState (controller.isFavourite (controller.getVisual()), juce::dontSendNotification);
     autoButton.setToggleState (controller.isAutoChange(), juce::dontSendNotification);
+    christmasButton.setToggleState (controller.isChristmas(), juce::dontSendNotification);
     crtButton.setToggleState (controller.isCrt(), juce::dontSendNotification);
 }
 
@@ -93,6 +111,7 @@ void VisualBar::resized()
     add (randomButton, 1.5f);
     add (autoButton, 1.0f);
     add (crtButton, 1.0f);
+    add (christmasButton, 1.7f);
     add (fullscreenButton, 1.9f);
     row.performLayout (getLocalBounds().reduced (7, 10));
 }

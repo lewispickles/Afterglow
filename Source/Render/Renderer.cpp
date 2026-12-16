@@ -169,6 +169,25 @@ void Renderer::renderOpenGL()
         picture = &mixedPicture;
     }
 
+    christmasAmount = juce::jlimit (0.0f, 1.0f, christmasAmount + (christmas ? deltaTime : -deltaTime));
+
+    if (christmasAmount > 0.0f)
+    {
+        // Added before the bloom, so that the lights glow.
+        const auto needsSnow = [this] (int visual) { return isForChristmas (visual) ? 0.0f : 1.0f; };
+        picture->bind();
+        glEnable (GL_BLEND);
+        glBlendFunc (GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+        makeContext (currentVisual, *picture).drawFullscreen ("ChristmasOverlay.frag", [&] (juce::OpenGLShaderProgram& program)
+        {
+            program.setUniform ("uAmount", christmasAmount);
+            program.setUniform ("uSnow", juce::jmap (fade, needsSnow (previousVisual), needsSnow (currentVisual)));
+        });
+
+        glDisable (GL_BLEND);
+    }
+
     postEffects.draw (makeContext (currentVisual, *picture), *picture, (juce::uint32) windowFramebuffer, bloom, crt);
 
     // Leave things as JUCE expects, ready for it to draw the controls.

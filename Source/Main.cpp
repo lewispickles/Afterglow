@@ -1,5 +1,8 @@
+#include "Link/PluginInstaller.h"
 #include "MainComponent.h"
 #include "UI/Fullscreen.h"
+
+#include <windows.h>
 
 #if JUCE_WINDOWS
 // Ask laptops and PCs with two GPUs to run us on the faster one.
@@ -17,15 +20,26 @@ public:
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
     bool moreThanOneInstanceAllowed() override          { return true; }
 
-    void initialise (const juce::String&) override
+    void initialise (const juce::String& commandLine) override
     {
+        if (commandLine.trim() == PluginInstaller::commandLineOption)
+        {
+            setApplicationReturnValue (PluginInstaller::installNow());
+            quit();
+            return;
+        }
+
+        // The installer waits for this to go away. Its name must match Afterglow.iss.
+        runningMutex = CreateMutexW (nullptr, FALSE, L"AFTERGLOW-Running");
+
         juce::PropertiesFile::Options options;
         options.applicationName = options.folderName = getApplicationName();
         options.filenameSuffix = ".settings";
         options.millisecondsBeforeSaving = 1000;
         settings = std::make_unique<juce::PropertiesFile> (options); // in %APPDATA%/AFTERGLOW
 
-        window = std::make_unique<MainWindow> (getApplicationName(), *settings);
+        updater = std::make_unique<Updater> (*settings);
+        window = std::make_unique<MainWindow> (getApplicationName(), *settings, *updater);
 
         // Music files passed by "Open with" or the command line.
         if (const auto files = getCommandLineParameterArray(); ! files.isEmpty())
@@ -35,7 +49,15 @@ public:
     void shutdown() override
     {
         window.reset();
+
+        if (updater != nullptr)
+            updater->installWhenClosing();
+
+        updater.reset();
         settings.reset(); // saves any pending changes
+
+        if (runningMutex != nullptr)
+            CloseHandle (runningMutex);
     }
 
     void systemRequestedQuit() override { quit(); }
@@ -44,11 +66,11 @@ private:
     class MainWindow final : public juce::DocumentWindow
     {
     public:
-        MainWindow (const juce::String& name, juce::PropertiesFile& settings)
+        MainWindow (const juce::String& name, juce::PropertiesFile& settings, Updater& updater)
             : DocumentWindow (name, juce::Colours::black, allButtons)
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new MainComponent (settings), true);
+            setContentOwned (new MainComponent (settings, updater), true);
 
             auto& content = getMainComponent();
             content.onToggleFullscreen = [this] { fullscreen.toggle(); };
@@ -75,7 +97,9 @@ private:
     };
 
     std::unique_ptr<juce::PropertiesFile> settings;
+    std::unique_ptr<Updater> updater;
     std::unique_ptr<MainWindow> window;
+    HANDLE runningMutex = nullptr;
 };
 
 START_JUCE_APPLICATION (AfterglowApplication)

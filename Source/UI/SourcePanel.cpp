@@ -55,6 +55,7 @@ SourcePanel::SourcePanel (AudioSourceManager& managerToUse) : manager (managerTo
     };
 
     setUpSourceButton (systemButton, AudioSourceManager::Source::systemAudio, juce::Button::ConnectedOnRight);
+    setUpSourceButton (dawButton, AudioSourceManager::Source::daw, juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
     setUpSourceButton (inputButton, AudioSourceManager::Source::input, juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
     setUpSourceButton (filesButton, AudioSourceManager::Source::files, juce::Button::ConnectedOnLeft);
 
@@ -62,8 +63,31 @@ SourcePanel::SourcePanel (AudioSourceManager& managerToUse) : manager (managerTo
     channelBox.onChange = [this] { channelChosen(); };
     statusLabel.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.65f));
     statusLabel.setMinimumHorizontalScale (0.7f);
+    installLabel.setJustificationType (juce::Justification::topLeft);
 
-    for (auto* component : std::initializer_list<juce::Component*> { &systemButton, &inputButton, &filesButton, &deviceLabel, &deviceBox,
+    for (auto* label : { &hintLabel, &installLabel })
+    {
+        label->setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.65f));
+        label->setFont (juce::FontOptions (13.0f));
+    }
+
+    installButton.onClick = [this]
+    {
+        installButton.setEnabled (false);
+
+        PluginInstaller::install ([safeThis = SafePointer (this)] (const juce::String& error)
+        {
+            if (safeThis == nullptr)
+                return;
+
+            safeThis->installButton.setEnabled (true);
+            safeThis->installError = error;
+            safeThis->refreshInstaller();
+        });
+    };
+
+    for (auto* component : std::initializer_list<juce::Component*> { &systemButton, &dawButton, &inputButton, &filesButton, &hintLabel,
+                                                                    &installButton, &installLabel, &deviceLabel, &deviceBox,
                                                                     &channelBox, &statusLabel, &meter, &fileControls })
         addAndMakeVisible (component);
 
@@ -140,7 +164,12 @@ void SourcePanel::visibilityChanged()
 
 int SourcePanel::getIdealHeight() const
 {
-    return manager.getSource() == AudioSourceManager::Source::files ? 620 : 145;
+    switch (manager.getSource())
+    {
+        case AudioSourceManager::Source::files:  return 648;
+        case AudioSourceManager::Source::daw:    return needsPlugin() ? 326 : 270;
+        default:                                 return 173;
+    }
 }
 
 void SourcePanel::paint (juce::Graphics& g)
@@ -163,10 +192,13 @@ void SourcePanel::resized()
     };
 
     auto sources = nextRow (area, rowHeight);
-    const auto sourceWidth = sources.getWidth() / 3;
+    const auto sourceWidth = sources.getWidth() / 4;
     systemButton.setBounds (sources.removeFromLeft (sourceWidth));
+    dawButton.setBounds (sources.removeFromLeft (sourceWidth));
     inputButton.setBounds (sources.removeFromLeft (sourceWidth));
     filesButton.setBounds (sources);
+
+    hintLabel.setBounds (nextRow (area, 20));
 
     auto device = nextRow (area, rowHeight);
     deviceLabel.setBounds (device.removeFromLeft (76));
@@ -181,6 +213,13 @@ void SourcePanel::resized()
     statusLabel.setBounds (nextRow (area, 20));
     meter.setBounds (nextRow (area, 17));
     fileControls.setBounds (area);
+
+    auto plugin = area;
+
+    if (installButton.isVisible())
+        installButton.setBounds (nextRow (plugin, rowHeight));
+
+    installLabel.setBounds (plugin);
 
     auto files = fileControls.getLocalBounds();
     auto track = nextRow (files, 64);
@@ -220,13 +259,38 @@ void SourcePanel::refresh()
 {
     const auto source = manager.getSource();
     const auto isFiles = source == AudioSourceManager::Source::files;
+    const auto isDaw = source == AudioSourceManager::Source::daw;
 
     systemButton.setToggleState (source == AudioSourceManager::Source::systemAudio, juce::dontSendNotification);
+    dawButton.setToggleState (isDaw, juce::dontSendNotification);
     inputButton.setToggleState (source == AudioSourceManager::Source::input, juce::dontSendNotification);
     filesButton.setToggleState (isFiles, juce::dontSendNotification);
 
-    deviceLabel.setText (source == AudioSourceManager::Source::systemAudio ? "Listen to" : (isFiles ? "Play on" : "Input"), juce::dontSendNotification);
-    channelBox.setVisible (source == AudioSourceManager::Source::input);
+    deviceLabel.setText (source == AudioSourceManager::Source::systemAudio ? "Listen to" : (isFiles ? "Play on" : (isDaw ? "Through" : "Device")), juce::dontSendNotification);
+    channelBox.setVisible (source == AudioSourceManager::Source::input || (isDaw && ! needsPlugin()));
+    installButton.setVisible (needsPlugin());
+    installLabel.setVisible (isDaw);
+
+    hintLabel.setText ([source]
+    {
+        switch (source)
+        {
+            case AudioSourceManager::Source::systemAudio: return "Everything playing on this PC, except apps that use ASIO";
+            case AudioSourceManager::Source::daw:         return "What your DAW is playing, even if it uses ASIO";
+            case AudioSourceManager::Source::input:       return "Sound coming into a microphone or audio interface";
+            case AudioSourceManager::Source::files:       return "Plays your own music";
+        }
+
+        return "";
+    }(), juce::dontSendNotification);
+
+    if (needsPlugin())
+        refreshInstaller();
+    else if (isDaw)
+        installLabel.setText ("No movement while your DAW plays? Turn on loopback in your interface's own app, such as "
+                              "Mix 1/2 for Loopback in PreSonus Universal Control, or try other channels. "
+                              "If it has no loopback, choose the plug-in above.", juce::dontSendNotification);
+
     fileControls.setVisible (isFiles);
 
     refreshDeviceBox();
@@ -254,12 +318,44 @@ void SourcePanel::refresh()
         onIdealHeightChange();
 }
 
+bool SourcePanel::needsPlugin() const
+{
+    return manager.getSource() == AudioSourceManager::Source::daw && manager.getDawInput() == AudioSourceManager::linkPlugin;
+}
+
+void SourcePanel::refreshInstaller()
+{
+    using State = PluginInstaller::State;
+    const auto state = PluginInstaller::getState();
+
+    installButton.setEnabled (state != State::missing);
+    installButton.setButtonText (state == State::installed ? "Reinstall the plug-in"
+                                                           : (state == State::outdated ? "Update the plug-in" : "Install the plug-in"));
+
+    if (installError.isNotEmpty())
+        installLabel.setText (installError, juce::dontSendNotification);
+    else if (state == State::missing)
+        installLabel.setText ("The plug-in is missing. Reinstall AFTERGLOW to get it.", juce::dontSendNotification);
+    else if (state == State::installed)
+        installLabel.setText ("In Ableton, turn on VST3 System Folders in Settings > Plug-Ins and rescan. "
+                              "Then drag AFTERGLOW Link onto the Main (master) track.", juce::dontSendNotification);
+    else
+        installLabel.setText ("Adds AFTERGLOW Link to your VST3 folder. Windows will ask for permission.\n\n"
+                              "Without the plug-in: choose your interface's loopback input above, or set Ableton's Driver Type "
+                              "to MME/DirectX and use PC sound.", juce::dontSendNotification);
+}
+
 void SourcePanel::refreshDeviceBox()
 {
     juce::StringArray names;
     juce::String chosen;
-    deviceIds.assign (1, {});
-    names.add ("Windows default");
+    deviceIds.clear();
+
+    if (manager.getSource() != AudioSourceManager::Source::daw)
+    {
+        deviceIds.push_back ({});
+        names.add ("Windows default");
+    }
 
     if (manager.getSource() == AudioSourceManager::Source::systemAudio)
     {
@@ -270,6 +366,12 @@ void SourcePanel::refreshDeviceBox()
             deviceIds.push_back (device.id);
             names.add (device.name);
         }
+    }
+    else if (manager.getSource() == AudioSourceManager::Source::daw)
+    {
+        chosen = manager.getDawInput();
+        names = manager.getDawInputs();
+        deviceIds.assign (names.begin(), names.end());
     }
     else
     {
@@ -307,13 +409,16 @@ void SourcePanel::refreshChannelBox()
     channelChoices.clear();
     channelBox.clear (juce::dontSendNotification);
 
-    const auto numChannels = manager.getInput().getNumChannelsAvailable();
-    const auto addChoice = [this] (const juce::String& name, int first, int count)
+    const auto& input = manager.getInput();
+    const auto names = input.getChannelNames();
+    const auto numChannels = names.size();
+    const auto isAsio = input.getDevice().startsWith (AudioEndpoint::asioPrefix); // only ASIO has useful channel names
+    const auto addChoice = [&] (const juce::String& name, int first, int count)
     {
         channelChoices.push_back ({ first, count });
-        channelBox.addItem (name, (int) channelChoices.size());
+        channelBox.addItem (isAsio ? name + "  " + names[first] : name, (int) channelChoices.size());
 
-        if (first == manager.getFirstInputChannel() && count == manager.getNumInputChannels())
+        if (first == input.getFirstChannel() && count == input.getNumChannels())
             channelBox.setSelectedId ((int) channelChoices.size(), juce::dontSendNotification);
     };
 
@@ -342,6 +447,7 @@ void SourcePanel::deviceChosen()
         case AudioSourceManager::Source::systemAudio: manager.setLoopbackDevice (id); break;
         case AudioSourceManager::Source::input:       manager.setInputDevice (id); break;
         case AudioSourceManager::Source::files:       manager.setOutputDevice (id); break;
+        case AudioSourceManager::Source::daw:         manager.setDawInput (id); break;
     }
 }
 

@@ -15,6 +15,7 @@ constexpr auto autoChange = "autoChange";
 constexpr auto autoMode = "autoMode";
 constexpr auto beatsPerChange = "beatsPerChange";
 constexpr auto crt = "crt";
+constexpr auto christmas = "christmas";
 }
 
 int wrap (int index, int size) { return ((index % size) + size) % size; }
@@ -23,6 +24,8 @@ int wrap (int index, int size) { return ((index % size) + size) % size; }
 VisualController::VisualController (Renderer& rendererToControl, juce::PropertiesFile& settingsToUse)
     : renderer (rendererToControl), settings (settingsToUse)
 {
+    renderer.setChristmas (settings.getBoolValue (Keys::christmas));
+
     for (int i = 0; i < getNumVisuals(); ++i)
     {
         const auto savedPalette = settings.getValue (getKey (Keys::palette, i));
@@ -37,7 +40,7 @@ VisualController::VisualController (Renderer& rendererToControl, juce::Propertie
         favourites.push_back (settings.getBoolValue (getKey (Keys::favourite, i)));
 
         // Saved by name, so that adding visuals doesn't change which one is shown.
-        if (settings.getValue (Keys::visual) == getVisualName (i))
+        if (settings.getValue (Keys::visual) == getVisualName (i) && isAvailable (i))
             renderer.setVisual (i);
     }
 
@@ -85,7 +88,13 @@ void VisualController::resetTuning()
 
 void VisualController::stepVisual (int amount)
 {
-    setVisual (wrap (getVisual() + amount, getNumVisuals()));
+    auto visual = getVisual();
+
+    do
+        visual = wrap (visual + amount, getNumVisuals());
+    while (! isAvailable (visual));
+
+    setVisual (visual);
 }
 
 void VisualController::stepPalette (int amount)
@@ -96,19 +105,23 @@ void VisualController::stepPalette (int amount)
 void VisualController::randomise (float fadeSeconds)
 {
     auto& random = juce::Random::getSystemRandom();
-    const auto useFavourites = favouritesOnly && std::find (favourites.begin(), favourites.end(), true) != favourites.end();
     std::vector<int> choices;
+    auto useFavourites = false;
 
     for (int i = 0; i < getNumVisuals(); ++i)
-        if (i != getVisual() && (isFavourite (i) || ! useFavourites))
-            choices.push_back (i);
+        useFavourites = useFavourites || (favouritesOnly && isFavourite (i) && isAvailable (i));
+
+    for (int i = 0; i < getNumVisuals(); ++i)
+        if (i != getVisual() && isAvailable (i) && (isFavourite (i) || ! useFavourites))
+            choices.insert (choices.end(), renderer.isForChristmas (i) ? 4 : 1, i); // so that about half are Christmas visuals
 
     // There is nothing to change to if the only favourite is already showing.
     if (! choices.empty())
         showVisual (choices[(size_t) random.nextInt ((int) choices.size())], fadeSeconds);
 
     // Not saved, so that it doesn't replace a palette chosen by hand.
-    renderer.setPalette (getVisual(), random.nextInt ((int) palettes.size()));
+    renderer.setPalette (getVisual(), isChristmas() ? random.nextInt ({ firstChristmasPalette, (int) palettes.size() })
+                                                    : random.nextInt (firstChristmasPalette));
     sendChangeMessage();
 }
 
@@ -165,6 +178,32 @@ void VisualController::setTrack (const juce::String& path)
         autoChanger.trackStarted();
 
     track = path;
+}
+
+void VisualController::setChristmas (bool shouldBeOn)
+{
+    if (shouldBeOn == isChristmas())
+        return;
+
+    renderer.setChristmas (shouldBeOn);
+    settings.setValue (Keys::christmas, shouldBeOn);
+
+    if (shouldBeOn)
+    {
+        visualBeforeChristmas = getVisual();
+
+        for (int i = getNumVisuals(); --i >= 0;)
+            if (renderer.isForChristmas (i))
+                renderer.setVisual (i);
+
+        setVisual (getVisual());
+    }
+    else if (! isAvailable (getVisual()))
+    {
+        setVisual (visualBeforeChristmas);
+    }
+
+    sendChangeMessage();
 }
 
 void VisualController::toggleCrt()

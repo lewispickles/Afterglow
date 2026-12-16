@@ -2,6 +2,7 @@
 
 #include "Audio/AudioSourceManager.h"
 #include "LevelMeter.h"
+#include "Link/PluginInstaller.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -60,18 +61,24 @@ private:
     void refresh();
     void refreshDeviceBox();
     void refreshChannelBox();
+    void refreshInstaller();
+    bool needsPlugin() const;
     void deviceChosen();
     void channelChosen();
     void chooseWith (const juce::String& title, int browserFlags);
 
     AudioSourceManager& manager;
 
-    juce::TextButton systemButton { "System audio" }, inputButton { "Input" }, filesButton { "Music files" };
-    juce::Label deviceLabel, statusLabel;
+    juce::TextButton systemButton { "PC sound" }, dawButton { "Ableton / DAW" }, inputButton { "Mic / line in" }, filesButton { "Music files" };
+    juce::Label hintLabel, deviceLabel, statusLabel;
     juce::ComboBox deviceBox, channelBox;
     std::vector<juce::String> deviceIds;                    // by combo box item, the default being empty
     std::vector<std::pair<int, int>> channelChoices;        // first channel and count, by combo box item
     LevelMeter meter;
+
+    juce::TextButton installButton; // for the plug-in
+    juce::Label installLabel;
+    juce::String installError;
 
     juce::Component fileControls;
     juce::Label titleLabel, artistLabel, positionLabel, lengthLabel, volumeLabel { {}, "Volume" };

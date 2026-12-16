@@ -2,6 +2,7 @@
 
 #include "Visuals/FeedbackVisual.h"
 #include "Visuals/ParticleStorm.h"
+#include "Visuals/PointVisual.h"
 #include "Visuals/RetroBars.h"
 #include "Visuals/ShaderVisual.h"
 #include "Visuals/SpectrumLandscape.h"
@@ -72,7 +73,7 @@ void RenderContext::drawRibbon (const Ribbon& ribbon) const
 
 std::vector<NamedVisual> createVisualModes()
 {
-    enum { vaporwave, chrome, acid, ocean, sunset, rainbow, monochrome }; // in the order of palettes
+    enum { vaporwave, chrome, acid, ocean, sunset, rainbow, monochrome, christmas, candyCane, frost }; // in the order of palettes
 
     using Ribbon = RenderContext::Ribbon;
     using Shape = Ribbon::Shape;
@@ -116,6 +117,15 @@ std::vector<NamedVisual> createVisualModes()
     add ("Spectrum Landscape", std::make_unique<SpectrumLandscape> (ocean));
     add ("Sunset Drive", std::make_unique<ShaderVisual> (vaporwave, "SunsetDrive.frag"));
     add ("Liquid Chrome", std::make_unique<ShaderVisual> (chrome, "LiquidChrome.frag"));
+
+    const auto firstForChristmas = visuals.size();
+    add ("Christmas Tree", std::make_unique<PointVisual> (christmas, "ChristmasTreeBackdrop.frag", "ChristmasTree.vert", 16000));
+    add ("Winter Village", std::make_unique<ShaderVisual> (frost, "WinterVillage.frag"));
+    add ("Candy Cane Tunnel", std::make_unique<ShaderVisual> (candyCane, "CandyCane.frag"));
+    add ("Crystal Snowflake", std::make_unique<ShaderVisual> (frost, "Snowflake.frag"));
+
+    for (auto i = firstForChristmas; i < visuals.size(); ++i)
+        visuals[i].isForChristmas = true;
 
     return visuals;
 }
