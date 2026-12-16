@@ -1,6 +1,7 @@
 #include "Link/PluginInstaller.h"
 #include "MainComponent.h"
 #include "UI/Fullscreen.h"
+#include "UI/TvCast.h"
 
 #include <windows.h>
 
@@ -76,6 +77,9 @@ private:
             content.onToggleFullscreen = [this] { fullscreen.toggle(); };
             content.onNextMonitor = [this] { fullscreen.moveToNextMonitor(); };
             content.isFullscreen = [this] { return fullscreen.isActive(); };
+            content.onToggleTv = [this] { tvCast.toggle(); };
+            content.isCasting = [this] { return tvCast.isActive(); };
+            tvCast.onChange = [&content] { content.updateWindowState(); };
 
             setResizable (true, true);
             setResizeLimits (480, 270, 16384, 16384);
@@ -92,6 +96,7 @@ private:
 
     private:
         Fullscreen fullscreen { *this };
+        TvCast tvCast { fullscreen };
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
     };

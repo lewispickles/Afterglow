@@ -21,6 +21,9 @@ public:
     /** Moves to the next monitor, whether or not the window is fullscreen. */
     void moveToNextMonitor();
 
+    /** Goes fullscreen on a monitor with a name such as \\.\DISPLAY1. Returns false if it isn't there. */
+    bool coverMonitor (const juce::String& name);
+
 private:
     struct SavedState;
 

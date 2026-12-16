@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(AFTERGLOW VERSION 0.3.0 LANGUAGES C CXX)
+project(AFTERGLOW VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -88,6 +88,8 @@ target_sources(Afterglow PRIVATE
     Source/UI/LevelMeter.h
     Source/UI/SourcePanel.h
     Source/UI/SourcePanel.cpp
+    Source/UI/TvCast.h
+    Source/UI/TvCast.cpp
     Source/UI/TuningPanel.h
     Source/UI/TuningPanel.cpp
     Source/UI/VisualBar.h

@@ -26,8 +26,11 @@ public:
     void openFiles (const juce::StringArray& paths);
 
     // Set by the window, which owns these.
-    std::function<void()> onToggleFullscreen, onNextMonitor;
-    std::function<bool()> isFullscreen;
+    std::function<void()> onToggleFullscreen, onNextMonitor, onToggleTv;
+    std::function<bool()> isFullscreen, isCasting;
+
+    /** Call when the window has gone fullscreen or started casting by itself. */
+    void updateWindowState();
 
     void paint (juce::Graphics&) override;
     void resized() override;

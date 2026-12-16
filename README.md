@@ -63,6 +63,16 @@ Press X or the Christmas button. Every visual gets fairy lights that follow the 
 snowdrift and the occasional sleigh. Random and Auto favour the Christmas visuals and palettes. Press it
 again to go back to normal.
 
+## Show it on a TV
+
+Press K or "Cast to TV", then choose your TV from the list that Windows shows. Once it connects, AFTERGLOW
+fills the TV. Press K again to bring it back. To disconnect the TV, press Windows+K.
+
+This uses Miracast, which most Samsung and many other smart TVs support. The PC needs Wi-Fi switched on, even
+if it uses a cable for the internet. If the TV isn't listed, open Screen Mirroring (or Smart View) in its
+list of sources. Wireless pictures arrive slightly late. For the tightest timing, use an HDMI cable and press
+M until AFTERGLOW is on the TV, then F.
+
 ## Audio sources
 
 - **PC sound:** whatever is playing on a chosen output device. "Windows default" follows
@@ -111,6 +121,7 @@ off. The portable version only shows a link to the download.
 | X | Turn Christmas mode on or off |
 | C | CRT look: scanlines, curved glass and vignette |
 | F, F11 or double-click | Fullscreen (Esc also leaves it) |
+| K | Start or stop casting to a TV |
 | M | Move to the next monitor |
 | H | Show or hide all controls |
 | S | Show or hide the source panel |
