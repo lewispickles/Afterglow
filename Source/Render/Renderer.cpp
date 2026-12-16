@@ -1,0 +1,237 @@
+#include "Renderer.h"
+
+using namespace juce::gl;
+
+namespace
+{
+double nowSeconds() { return juce::Time::getMillisecondCounterHiRes() * 0.001; }
+
+juce::String glString (GLenum name)
+{
+    const auto* text = reinterpret_cast<const char*> (glGetString (name));
+    return text != nullptr ? juce::String::fromUTF8 (text) : juce::String ("unknown");
+}
+} // namespace
+
+Renderer::Renderer (Analyser& analyserToUse) : analyser (analyserToUse)
+{
+    for (size_t i = 0; i < visuals.size(); ++i)
+        chosenPalettes[i] = visuals[i].mode->defaultPalette;
+}
+
+Renderer::~Renderer()
+{
+    detach();
+}
+
+void Renderer::attachTo (juce::Component& component)
+{
+    // 4.1 core is the newest version macOS supports.
+    context.setOpenGLVersionRequired (juce::OpenGLContext::openGL4_1);
+    context.setRenderer (this);
+    context.setContinuousRepainting (true);
+    context.attachTo (component);
+}
+
+void Renderer::detach()
+{
+    context.detach();
+}
+
+juce::String Renderer::getGpuDescription() const
+{
+    const juce::ScopedLock lock (infoLock);
+    return gpuDescription;
+}
+
+void Renderer::newOpenGLContextCreated()
+{
+    context.setSwapInterval (1);
+
+    // Core profile refuses to draw without a vertex array bound, even an empty one.
+    glGenVertexArrays (1, &emptyVao);
+
+    glGenTextures ((GLsizei) audioTextures.size(), audioTextures.data());
+
+    for (const auto texture : audioTextures)
+    {
+        glBindTexture (GL_TEXTURE_2D, texture);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+
+    glBindTexture (GL_TEXTURE_2D, 0);
+
+    startTime = lastFrameTime = fpsWindowStart = nowSeconds();
+    framesInWindow = 0;
+
+    const juce::ScopedLock lock (infoLock);
+    gpuDescription = glString (GL_RENDERER) + "  |  OpenGL " + glString (GL_VERSION);
+}
+
+void Renderer::renderOpenGL()
+{
+    const auto now = nowSeconds();
+    updateFps (now);
+    shaders.reloadChangedFiles();
+
+    glDisable (GL_BLEND);
+    glDisable (GL_DEPTH_TEST);
+    glDisable (GL_SCISSOR_TEST);
+    glClearColor (0.0f, 0.0f, 0.0f, 1.0f);
+    glClear (GL_COLOR_BUFFER_BIT);
+
+    // JUCE has already bound the window and set the viewport to its size in physical pixels.
+    GLint viewport[4] {}, windowFramebuffer = 0;
+    glGetIntegerv (GL_VIEWPORT, viewport);
+    glGetIntegerv (GL_FRAMEBUFFER_BINDING, &windowFramebuffer);
+    const auto width = viewport[2], height = viewport[3];
+
+    if (width < 8 || height < 8)
+        return;
+
+    // A long gap, such as dragging the window, shouldn't make the animation jump.
+    const auto deltaTime = (float) juce::jlimit (0.0001, 0.1, now - lastFrameTime);
+    lastFrameTime = now;
+
+    const auto& audio = analyser.getLatest();
+    bpm.store (audio.bpm, std::memory_order_relaxed);
+    uploadAudio (audio);
+    updateMotion (audio, deltaTime);
+    updateWaveformView (audio, deltaTime);
+
+    // A new choice waits for the current crossfade to finish.
+    if (const auto wanted = wantedVisual.load(); fade >= 1.0f && wanted != currentVisual)
+    {
+        previousVisual = std::exchange (currentVisual, wanted);
+        std::swap (previousPicture, currentPicture);
+        fade = 0.0f;
+    }
+
+    const auto makeContext = [&] (int visual, const RenderTarget& target) -> RenderContext
+    {
+        return { shaders, audio, target, palettes[(size_t) getPalette (visual)], now - startTime, deltaTime,
+                 flow, beatPhase, 0.8f / waveformPeak, waveformStart };
+    };
+
+    const auto renderVisual = [&] (int visual, RenderTarget& target)
+    {
+        target.resize (width, height);
+        target.bind();
+        glClear (GL_COLOR_BUFFER_BIT);
+        visuals[(size_t) visual].mode->render (makeContext (visual, target));
+    };
+
+    glBindVertexArray (emptyVao);
+    renderVisual (currentVisual, currentPicture);
+    const auto* picture = &currentPicture;
+
+    if (fade < 1.0f)
+    {
+        renderVisual (previousVisual, previousPicture);
+        fade = juce::jmin (1.0f, fade + deltaTime / fadeSeconds);
+
+        mixedPicture.resize (width, height);
+        mixedPicture.bind();
+        previousPicture.bindTexture (RenderContext::firstFreeTextureUnit);
+        currentPicture.bindTexture (RenderContext::firstFreeTextureUnit + 1);
+
+        makeContext (currentVisual, mixedPicture).drawFullscreen ("Crossfade.frag", [this] (juce::OpenGLShaderProgram& program)
+        {
+            program.setUniform ("uFrom", (GLint) RenderContext::firstFreeTextureUnit);
+            program.setUniform ("uTo", (GLint) (RenderContext::firstFreeTextureUnit + 1));
+            program.setUniform ("uFade", fade);
+        });
+
+        picture = &mixedPicture;
+    }
+
+    postEffects.draw (makeContext (currentVisual, *picture), *picture, (juce::uint32) windowFramebuffer, crt);
+
+    // Leave things as JUCE expects, ready for it to draw the controls.
+    glBindVertexArray (0);
+    glUseProgram (0);
+
+    for (GLenum unit = 4; unit-- > 0;)
+    {
+        glActiveTexture (GL_TEXTURE0 + unit);
+        glBindTexture (GL_TEXTURE_2D, 0);
+    }
+}
+
+void Renderer::updateMotion (const AnalysisFrame& audio, float deltaTime)
+{
+    flow += deltaTime * (0.25f + 1.1f * audio.bass + 0.5f * audio.mid);
+
+    // Glide to each new beat. It wraps occasionally, because a float loses precision as it grows.
+    beatPhase += ((float) (audio.beatCount % 4096) - beatPhase) * (1.0f - std::exp (-deltaTime / 0.12f));
+}
+
+void Renderer::updateWaveformView (const AnalysisFrame& audio, float deltaTime)
+{
+    float peak = 0.0f;
+
+    for (const auto sample : audio.waveform)
+        peak = juce::jmax (peak, std::abs (sample));
+
+    waveformPeak = juce::jmax (peak, waveformPeak * std::exp (-deltaTime / 3.0f), 0.01f);
+
+    // Start where the smoothed wave last rose through zero, like an oscilloscope's trigger.
+    // Ribbon.vert reads up to 1010 samples from here.
+    constexpr int lastStart = AnalysisFrame::waveformSize - 1020, firstStart = 8;
+    float smoothed = 0.0f;
+    waveformStart = lastStart;
+
+    for (int i = 0; i < lastStart; ++i)
+    {
+        const auto sample = audio.waveform[(size_t) i * 2] + audio.waveform[(size_t) i * 2 + 1];
+        const auto last = std::exchange (smoothed, smoothed + 0.06f * (sample - smoothed));
+
+        if (i >= firstStart && last < 0.0f && smoothed >= 0.0f)
+            waveformStart = i;
+    }
+}
+
+void Renderer::uploadAudio (const AnalysisFrame& audio)
+{
+    glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
+
+    glActiveTexture (GL_TEXTURE0);
+    glBindTexture (GL_TEXTURE_2D, audioTextures[0]);
+    glTexImage2D (GL_TEXTURE_2D, 0, GL_R32F, AnalysisFrame::numBands, 1, 0, GL_RED, GL_FLOAT, audio.bands.data());
+
+    glActiveTexture (GL_TEXTURE1);
+    glBindTexture (GL_TEXTURE_2D, audioTextures[1]);
+    glTexImage2D (GL_TEXTURE_2D, 0, GL_RG32F, AnalysisFrame::waveformSize, 1, 0, GL_RG, GL_FLOAT, audio.waveform.data());
+}
+
+void Renderer::openGLContextClosing()
+{
+    for (const auto& visual : visuals)
+        visual.mode->releaseResources();
+
+    for (auto* target : { &currentPicture, &previousPicture, &mixedPicture })
+        target->release();
+
+    postEffects.releaseResources();
+
+    shaders.releaseAll();
+    glDeleteTextures ((GLsizei) audioTextures.size(), audioTextures.data());
+    audioTextures = {};
+    glDeleteVertexArrays (1, &emptyVao);
+    emptyVao = 0;
+}
+
+void Renderer::updateFps (double now)
+{
+    ++framesInWindow;
+
+    if (const auto elapsed = now - fpsWindowStart; elapsed >= 0.5)
+    {
+        fps.store ((float) (framesInWindow / elapsed), std::memory_order_relaxed);
+        fpsWindowStart = now;
+        framesInWindow = 0;
+    }
+}
