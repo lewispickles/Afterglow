@@ -62,7 +62,6 @@ private:
     void refreshDeviceBox();
     void refreshChannelBox();
     void refreshInstaller();
-    bool needsPlugin() const;
     void deviceChosen();
     void channelChosen();
     void chooseWith (const juce::String& title, int browserFlags);

@@ -21,7 +21,8 @@ class AudioSourceManager final : public juce::ChangeBroadcaster,
                                  private juce::Timer
 {
 public:
-    enum class Source { systemAudio, input, files, daw }; // saved as numbers
+    /** Saved as numbers. A DAW is heard through the Link plug-in, because Windows can't hear one that uses ASIO. */
+    enum class Source { systemAudio, input, files, daw };
 
     explicit AudioSourceManager (juce::PropertiesFile&);
     ~AudioSourceManager() override;
@@ -40,21 +41,8 @@ public:
 
     // Inputs. An empty name means the Windows default device.
     void setInputDevice (const juce::String& name);
-
-    /** The input in use, which is the DAW's if that is the source. */
-    AudioEndpoint& getInput() noexcept { return source == Source::daw ? dawCapture.endpoint : inputCapture.endpoint; }
+    AudioEndpoint& getInput() noexcept        { return inputCapture.endpoint; }
     void setInputChannels (int first, int count);
-
-    // A DAW such as Ableton, which Windows can't hear if it uses ASIO. Many interfaces have a
-    // loopback input that carries what they are playing. Failing that, there is the Link plug-in.
-    static constexpr auto linkPlugin = "AFTERGLOW Link plug-in";
-
-    /** Every input, with those that sound like a loopback first, then the plug-in. */
-    juce::StringArray getDawInputs();
-    void setDawInput (const juce::String& name);
-
-    /** The input in use or linkPlugin. Until one is chosen, it's the first in the list. */
-    const juce::String& getDawInput() const noexcept { return dawInput; }
 
     // Files.
     void setOutputDevice (const juce::String& name);
@@ -89,7 +77,6 @@ public:
 private:
     void timerCallback() override;
     void startSource();
-    void startDaw();
     void stopSource();
     void saveInputChannels (int first, int count);
 
@@ -101,12 +88,12 @@ private:
     juce::PropertiesFile& settings;
     SignalTap tap;
     LoopbackCapture loopback { tap };
-    InputCapture inputCapture { tap }, dawCapture { tap };
+    InputCapture inputCapture { tap };
     LinkCapture linkCapture { tap };
     FilePlayer player { tap };
 
     Source source = Source::systemAudio;
-    juce::String loopbackDevice, dawInput;
+    juce::String loopbackDevice;
     float volume = 0.8f;
 
     Playlist playlist;

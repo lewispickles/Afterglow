@@ -890,56 +890,10 @@ struct PluginTests final : juce::UnitTest
     }
 };
 
-/** Opens every ASIO driver and lists its inputs. Run with --asio. */
-struct AsioTests final : juce::UnitTest
-{
-    AsioTests() : UnitTest ("ASIO", "asio") {}
-
-    void runTest() override
-    {
-        struct Counter final : juce::AudioIODeviceCallback
-        {
-            void audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const*, int, int numSamples,
-                                                   const juce::AudioIODeviceCallbackContext&) override
-            {
-                total += numSamples;
-
-                for (int i = 0; i < numInputs; ++i)
-                    peak = juce::jmax (peak.load(), juce::FloatVectorOperations::findMaximum (inputs[i], numSamples));
-            }
-
-            void audioDeviceAboutToStart (juce::AudioIODevice*) override {}
-            void audioDeviceStopped() override {}
-
-            std::atomic<int> total { 0 };
-            std::atomic<float> peak { 0.0f };
-        };
-
-        beginTest ("Lists and opens drivers");
-        Counter unused;
-        AudioEndpoint list (AudioEndpoint::Direction::input, unused);
-
-        for (const auto& device : list.getDeviceNames())
-        {
-            if (! device.startsWith ("ASIO: "))
-                continue;
-
-            Counter counter;
-            AudioEndpoint endpoint (AudioEndpoint::Direction::input, counter);
-            endpoint.setDevice (device);
-            endpoint.open();
-            juce::Thread::sleep (1500);
-            logMessage ("  " + device + "  |  " + endpoint.getStatus() + "  |  inputs: " + juce::String (endpoint.getNumChannelsAvailable())
-                        + " (" + endpoint.getChannelNames().joinIntoString (", ") + ")  |  samples: " + juce::String (counter.total.load()) + "  |  peak: " + juce::String (counter.peak.load(), 5));
-        }
-    }
-};
-
 PlaylistTests playlistTests;
 ReleaseTests releaseTests;
 LinkTests linkTests;
 PluginTests pluginTests;
-AsioTests asioTests;
 AutoChangeTests autoChangeTests;
 FileTests fileTests;
 AnalysisTests analysisTests;
@@ -976,9 +930,6 @@ int main (int argc, char* argv[])
         testPlugin = juce::File::getCurrentWorkingDirectory().getChildFile (arguments[arguments.indexOf ("--plugin") + 1]);
         run ("plugin");
     }
-
-    if (arguments.contains ("--asio"))
-        run ("asio");
 
     if (arguments.contains ("--devices"))
     {

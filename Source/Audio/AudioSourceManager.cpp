@@ -9,23 +9,10 @@ constexpr auto loopbackDevice = "loopbackDevice";
 constexpr auto inputDevice = "inputDevice";
 constexpr auto inputFirstChannel = "inputFirstChannel";
 constexpr auto inputNumChannels = "inputNumChannels";
-constexpr auto dawInput = "dawInput";
-constexpr auto dawFirstChannel = "dawFirstChannel";
-constexpr auto dawNumChannels = "dawNumChannels";
 constexpr auto outputDevice = "outputDevice";
 constexpr auto volume = "volume";
 constexpr auto shuffle = "shuffle";
 constexpr auto repeat = "repeat";
-}
-
-/** Whether a device or channel is probably a copy of what the interface is playing. */
-bool soundsLikeLoopback (const juce::String& name)
-{
-    for (const auto* word : { "loopback", "loop back", "monitor", "stream mix", "what u hear", "stereo mix" })
-        if (name.containsIgnoreCase (word))
-            return true;
-
-    return false;
 }
 
 // Squared, because perceived loudness isn't linear with gain.
@@ -39,21 +26,20 @@ AudioSourceManager::AudioSourceManager (juce::PropertiesFile& settingsToUse)
     loopbackDevice = settings.getValue (Keys::loopbackDevice);
     volume = juce::jlimit (0.0f, 1.0f, (float) settings.getDoubleValue (Keys::volume, 0.8));
 
-    const auto restoreChannels = [this] (InputCapture& capture, const char* firstKey, const char* countKey)
-    {
-        capture.endpoint.setChannels (juce::jmax (0, settings.getIntValue (firstKey, 0)), juce::jlimit (1, 2, settings.getIntValue (countKey, 2)));
-    };
+    // Versions 0.3.0 to 0.4.1 also offered ASIO drivers as inputs.
+    if (settings.getValue (Keys::inputDevice).startsWith ("ASIO: "))
+        for (const auto* key : { Keys::inputDevice, Keys::inputFirstChannel, Keys::inputNumChannels })
+            settings.removeValue (key);
 
-    dawInput = settings.getValue (Keys::dawInput);
-    restoreChannels (dawCapture, Keys::dawFirstChannel, Keys::dawNumChannels);
-    restoreChannels (inputCapture, Keys::inputFirstChannel, Keys::inputNumChannels);
-    inputCapture.endpoint.setDevice (settings.getValue (Keys::inputDevice));
+    inputCapture.endpoint.setDeviceAndChannels (settings.getValue (Keys::inputDevice),
+                                                juce::jmax (0, settings.getIntValue (Keys::inputFirstChannel, 0)),
+                                                juce::jlimit (1, 2, settings.getIntValue (Keys::inputNumChannels, 2)));
     player.endpoint.setDevice (settings.getValue (Keys::outputDevice));
     player.engine.setVolume (toGain (volume));
     playlist.setShuffle (settings.getBoolValue (Keys::shuffle));
     playlist.setRepeat ((Playlist::Repeat) juce::jlimit (0, 2, settings.getIntValue (Keys::repeat)));
 
-    inputCapture.endpoint.onChange = dawCapture.endpoint.onChange = player.endpoint.onChange = [this] { sendChangeMessage(); };
+    inputCapture.endpoint.onChange = player.endpoint.onChange = [this] { sendChangeMessage(); };
 
     startSource();
     startTimerHz (20);
@@ -86,7 +72,7 @@ void AudioSourceManager::startSource()
         case Source::systemAudio: loopback.start (loopbackDevice); break;
         case Source::input:       inputCapture.endpoint.open(); break;
         case Source::files:       player.endpoint.open(); break;
-        case Source::daw:         startDaw(); break;
+        case Source::daw:         linkCapture.start(); break;
     }
 }
 
@@ -95,7 +81,6 @@ void AudioSourceManager::stopSource()
     player.engine.setPlaying (false);
     loopback.stop();
     inputCapture.endpoint.close();
-    dawCapture.endpoint.close();
     linkCapture.stop();
     player.endpoint.close();
 }
@@ -107,60 +92,10 @@ juce::String AudioSourceManager::getStatus() const
         case Source::systemAudio: return loopback.getStatus();
         case Source::input:       return inputCapture.endpoint.getStatus();
         case Source::files:       return playbackError.isNotEmpty() ? playbackError : player.endpoint.getStatus();
-        case Source::daw:         return dawInput == linkPlugin ? linkCapture.getStatus() : dawCapture.endpoint.getStatus();
+        case Source::daw:         return linkCapture.getStatus();
     }
 
     return {};
-}
-
-juce::StringArray AudioSourceManager::getDawInputs()
-{
-    juce::StringArray likely { linkPlugin }, others;
-
-    // An ASIO driver is never the first choice, because some only work with one app at a time,
-    // and opening it could silence the DAW.
-    for (const auto& name : dawCapture.endpoint.getDeviceNames())
-        if (soundsLikeLoopback (name) && ! name.startsWith (AudioEndpoint::asioPrefix))
-            likely.insert (likely.size() - 1, name);
-        else
-            others.add (name);
-
-    likely.addArray (others);
-    return likely;
-}
-
-void AudioSourceManager::setDawInput (const juce::String& name)
-{
-    stopSource();
-    dawInput = name;
-    settings.setValue (Keys::dawInput, name);
-    dawCapture.endpoint.setChannels (0, 2);
-    startSource();
-
-    // ASIO drivers have all of an interface's inputs in one device, so look for the loopback.
-    const auto channels = dawCapture.endpoint.getChannelNames();
-    int first = 0;
-
-    while (first < channels.size() && ! soundsLikeLoopback (channels[first]))
-        ++first;
-
-    setInputChannels (first < channels.size() - 1 ? first : 0, 2);
-}
-
-void AudioSourceManager::startDaw()
-{
-    if (dawInput.isEmpty())
-        dawInput = getDawInputs()[0];
-
-    if (dawInput != linkPlugin)
-    {
-        dawCapture.endpoint.setDevice (dawInput);
-        dawCapture.endpoint.open();
-    }
-    else
-    {
-        linkCapture.start();
-    }
 }
 
 void AudioSourceManager::setLoopbackDevice (const juce::String& id)
@@ -185,15 +120,14 @@ void AudioSourceManager::setInputDevice (const juce::String& name)
 void AudioSourceManager::setInputChannels (int first, int count)
 {
     saveInputChannels (first, count);
-    getInput().setChannels (first, count);
+    inputCapture.endpoint.setChannels (first, count);
     sendChangeMessage();
 }
 
 void AudioSourceManager::saveInputChannels (int first, int count)
 {
-    const auto isDaw = source == Source::daw;
-    settings.setValue (isDaw ? Keys::dawFirstChannel : Keys::inputFirstChannel, first);
-    settings.setValue (isDaw ? Keys::dawNumChannels : Keys::inputNumChannels, count);
+    settings.setValue (Keys::inputFirstChannel, first);
+    settings.setValue (Keys::inputNumChannels, count);
 }
 
 void AudioSourceManager::setOutputDevice (const juce::String& name)

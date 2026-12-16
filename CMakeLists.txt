@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(AFTERGLOW VERSION 0.4.1 LANGUAGES C CXX)
+project(AFTERGLOW VERSION 0.4.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -115,7 +115,6 @@ juce_add_binary_data(AfterglowAssets
 
 set(AFTERGLOW_COMMON_DEFINITIONS
     JUCE_USE_MP3AUDIOFORMAT=1
-    JUCE_ASIO=1
     NOMINMAX
     WIN32_LEAN_AND_MEAN)
 
@@ -148,7 +147,7 @@ target_link_libraries(Afterglow
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
-# The plug-in that sends a DAW's sound to the app, for interfaces that can't. It goes beside the app, which can install it.
+# The plug-in that sends a DAW's sound to the app. It goes beside the app, which can install it.
 juce_add_plugin(AfterglowLink
     PRODUCT_NAME             "AFTERGLOW Link"
     COMPANY_NAME             "AFTERGLOW"

@@ -21,7 +21,7 @@ Play something, go fullscreen and turn the lights down.
 
 - **17 visuals**, from neon tunnels to liquid metal, all drawn live on your graphics card.
 - **Hears what you hear.** It reacts to anything playing on your PC, so there's nothing to set up.
-- **Works with Ableton and other DAWs**, even through ASIO.
+- **Works with Ableton and other DAWs**, through a small plug-in that it installs for you.
 - **Follows the beat.** Auto mode finds the tempo and changes visual in time with the music.
 - **Yours to tune.** Ten palettes, plus sensitivity, bloom and speed for each visual. Star your favourites.
 - **CRT mode**, with scanlines, curved glass and vignette.
@@ -101,7 +101,7 @@ Move the mouse to show the controls. They disappear after three seconds.
 | Source | What it hears |
 | --- | --- |
 | **PC sound** | Anything playing on your PC, such as Spotify or YouTube. Apps that use an ASIO driver bypass Windows, so they can't be heard here. |
-| **Ableton / DAW** | What your DAW is playing through ASIO. [Set it up](#ableton-and-other-daws). |
+| **Ableton / DAW** | What your DAW is playing, even through ASIO, using a plug-in. [Set it up](#ableton-and-other-daws). |
 | **Mic / line in** | A microphone, line-in or audio interface, with a choice of channels. It is never played back. |
 | **Music files** | MP3, WAV, FLAC, OGG, AIFF, M4A, AAC and WMA, with a playlist. Drop files or folders anywhere on the window. |
 
@@ -140,26 +140,14 @@ With "Favourites only" ticked, Random and Auto choose only from the visuals you'
 
 ### Ableton and other DAWs
 
-Choose **Ableton / DAW**, then one of these under "Through":
+AFTERGLOW hears your DAW through a small plug-in, **AFTERGLOW Link**, which passes the sound through unchanged:
 
-1. **Your interface's loopback input**, which needs no plug-in. Many interfaces can send what they're playing
-   back to the PC, either as their own input (often named Loopback or Monitor) or as extra channels of their
-   ASIO driver. You may need to turn it on first. On a PreSonus interface that supports it, set Loopback to
-   Mix 1/2 in Universal Control.
-2. **The AFTERGLOW Link plug-in**, for interfaces without loopback. Press "Install the plug-in", turn on VST3
-   System Folders in Ableton's Settings > Plug-Ins and rescan, then drag AFTERGLOW Link onto the Main (master)
-   track. It passes the sound through unchanged.
+1. Choose **Ableton / DAW** and press **Install the plug-in**.
+2. In Ableton, turn on VST3 System Folders in Settings > Plug-Ins and rescan.
+3. Drag AFTERGLOW Link onto the Main (master) track.
 
-<details>
-<summary><b>Nothing moving?</b></summary>
-
-- Try the other channels next to the device.
-- Some ASIO drivers only work with one app at a time. If opening it in AFTERGLOW silences your DAW, use
-  the plug-in instead.
-- As a last resort, set Ableton's Driver Type to MME/DirectX and choose "PC sound". This adds latency in
-  Ableton.
-
-</details>
+Other DAWs that support VST3 work the same way. If you can't use the plug-in, set Ableton's Driver Type to
+MME/DirectX and choose "PC sound" instead. This adds latency in Ableton.
 
 ### Updates
 
@@ -195,7 +183,7 @@ flowchart LR
 | **Language** | C++20 |
 | **App, audio and plug-in** | [JUCE 8](https://juce.com) |
 | **Graphics** | OpenGL 4.1 and GLSL |
-| **Sound** | WASAPI, ASIO, Media Foundation and VST3 |
+| **Sound** | WASAPI, Media Foundation and VST3 |
 | **Build** | CMake and Visual Studio 2022 |
 | **Installer** | [Inno Setup 6](https://jrsoftware.org/isinfo.php) |
 
@@ -238,7 +226,6 @@ updates and the plug-in link. These options test more:
 
 - `--devices "Device name"` plays a quiet tone on that output and captures it back.
 - `--plugin "path\to\AFTERGLOW Link.vst3"` loads the plug-in as a DAW would.
-- `--asio` opens every ASIO driver. Close your DAW first.
 
 </details>
 
